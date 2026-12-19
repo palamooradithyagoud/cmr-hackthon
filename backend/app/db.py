@@ -159,6 +159,7 @@ class AppAnnouncement(Base):
     unit: Mapped[str] = mapped_column(String(20), nullable=False, default="kg")
     fulfilled_quantity: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     description: Mapped[str] = mapped_column(Text, nullable=False)
+    image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     offered_rate: Mapped[str | None] = mapped_column(String(60), nullable=True)
     pickup_mode: Mapped[str] = mapped_column(String(30), nullable=False, default="both")
     urgency: Mapped[str] = mapped_column(String(30), nullable=False, default="standard")
@@ -187,6 +188,9 @@ class AppPledge(Base):
     phone: Mapped[str] = mapped_column(String(30), nullable=False)
     quantity: Mapped[float] = mapped_column(Float, nullable=False)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    photo_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pickup_slot: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    actual_quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
@@ -224,6 +228,10 @@ def init_db() -> None:
         for ddl in (
             "alter table app_items add column condition varchar(40) not null default 'Good'",
             "alter table app_items add column is_negotiable boolean not null default true",
+            "alter table app_announcements add column image_url text",
+            "alter table app_pledges add column photo_url text",
+            "alter table app_pledges add column pickup_slot varchar(120)",
+            "alter table app_pledges add column actual_quantity float",
         ):
             try:
                 conn.execute(text(ddl))

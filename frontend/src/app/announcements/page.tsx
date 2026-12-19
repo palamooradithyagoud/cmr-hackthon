@@ -8,7 +8,9 @@ import {
   fetchMyPledges,
   fetchOpenAnnouncements,
   type PledgeRecord,
+  withdrawPledge,
 } from "@/lib/api";
+import { formatOfferedRate } from "@/lib/formatters";
 import { getSession } from "@/lib/auth";
 
 const CATEGORIES = [
@@ -32,6 +34,7 @@ export default function AnnouncementsFeedPage() {
   const [activeTab, setActiveTab] = useState<"open" | "my_pledges">("open");
   const [category, setCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
+  const [userArea, setUserArea] = useState("");
 
   const [announcements, setAnnouncements] = useState<AnnouncementRecord[]>([]);
   const [myPledges, setMyPledges] = useState<PledgeRecord[]>([]);
@@ -42,6 +45,7 @@ export default function AnnouncementsFeedPage() {
   const [phone, setPhone] = useState("");
   const [quantity, setQuantity] = useState("");
   const [note, setNote] = useState("");
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
@@ -113,22 +117,45 @@ export default function AnnouncementsFeedPage() {
 
     setSubmittingId(ann.id);
     try {
-      await createPledge(token, ann.id, {
-        contributor_name: contributorName.trim(),
-        phone: phone.trim(),
-        quantity: qty,
-        note: note.trim(),
-      });
+      const formData = new FormData();
+      formData.append("contributor_name", contributorName.trim());
+      formData.append("phone", phone.trim());
+      formData.append("quantity", String(qty));
+      formData.append("note", note.trim());
+      if (photoFile) {
+        formData.append("image", photoFile);
+      }
+
+      await createPledge(token, ann.id, formData);
       setSuccess(
         `Contribution of ${qty} ${ann.unit} submitted! Waiting for ${ann.business_name} to accept.`
       );
       setQuantity("");
       setNote("");
+      setPhotoFile(null);
       setOpenFormId(null);
       await loadData(token, category, searchQuery);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to submit contribution."
+      );
+    } finally {
+      setSubmittingId(null);
+    }
+  }
+
+  async function handleWithdraw(pledgeId: string) {
+    if (!token) return;
+    setError(null);
+    setSuccess(null);
+    setSubmittingId(pledgeId);
+    try {
+      await withdrawPledge(token, pledgeId);
+      setSuccess("Contribution withdrawn.");
+      await loadData(token, category, searchQuery);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to withdraw contribution."
       );
     } finally {
       setSubmittingId(null);
@@ -217,14 +244,23 @@ export default function AnnouncementsFeedPage() {
 
       {activeTab === "open" ? (
         <div className="mt-4 space-y-4">
-          {/* Search + Category Pills */}
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by material, title, or area..."
-            className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs outline-none focus:border-neutral-900 focus:bg-white"
-          />
+          {/* Search + Nearby Area + Category Pills */}
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search material..."
+              className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs outline-none focus:border-neutral-900 focus:bg-white"
+            />
+            <input
+              type="text"
+              value={userArea}
+              onChange={(e) => setUserArea(e.target.value)}
+              placeholder="Your area (highlights nearby)"
+              className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs outline-none focus:border-neutral-900 focus:bg-white"
+            />
+          </div>
 
           <div className="flex gap-1.5 overflow-x-auto pb-1">
             {CATEGORIES.map((cat) => (
@@ -253,7 +289,15 @@ export default function AnnouncementsFeedPage() {
             </div>
           ) : (
             <div className="space-y-3.5">
-              {announcements.map((ann) => {
+              {[...announcements]
+                .sort((a, b) => {
+                  const area = userArea.trim().toLowerCase();
+                  if (!area) return 0;
+                  const aHit = a.locality.toLowerCase().includes(area) ? 1 : 0;
+                  const bHit = b.locality.toLowerCase().includes(area) ? 1 : 0;
+                  return bHit - aHit;
+                })
+                .map((ann) => {
                 const pct = Math.min(
                   100,
                   Math.round(
@@ -263,6 +307,18 @@ export default function AnnouncementsFeedPage() {
                 const cleanWa = ann.whatsapp_number.replace(/[^\d]/g, "");
                 const isFormOpen = openFormId === ann.id;
                 const isBusy = submittingId === ann.id;
+                const isNearby =
+                  Boolean(userArea.trim()) &&
+                  ann.locality
+                    .toLowerCase()
+                    .includes(userArea.trim().toLowerCase());
+                const rateMatch = ann.offered_rate?.match(/\d+(\.\d+)?/);
+                const unitRate = rateMatch ? parseFloat(rateMatch[0]) : null;
+                const qtyNum = parseFloat(quantity);
+                const estimatedPayout =
+                  unitRate && !Number.isNaN(qtyNum) && qtyNum > 0
+                    ? Math.round(unitRate * qtyNum)
+                    : null;
                 const myLatestPledge = myPledges.find(
                   (p) => p.announcement_id === ann.id
                 );
@@ -281,6 +337,11 @@ export default function AnnouncementsFeedPage() {
                           <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-blue-700">
                             {ann.queue_count ?? 0} in queue
                           </span>
+                          {isNearby && (
+                            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-800">
+                              Nearby
+                            </span>
+                          )}
                           {ann.urgency === "urgent_48h" && (
                             <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-amber-800">
                               Urgent 48h
@@ -295,12 +356,20 @@ export default function AnnouncementsFeedPage() {
                         </p>
                       </div>
 
-                      {ann.offered_rate && (
+                      {formatOfferedRate(ann.offered_rate, ann.unit) && (
                         <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
-                          {ann.offered_rate}
+                          {formatOfferedRate(ann.offered_rate, ann.unit)}
                         </span>
                       )}
                     </div>
+
+                    {ann.image_url && (
+                      <img
+                        src={ann.image_url}
+                        alt={ann.title}
+                        className="mt-2.5 h-36 w-full rounded-xl object-cover"
+                      />
+                    )}
 
                     <p className="mt-2 text-xs leading-relaxed text-neutral-600">
                       {ann.description}
@@ -426,6 +495,12 @@ export default function AnnouncementsFeedPage() {
                           className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs outline-none focus:border-neutral-900"
                         />
 
+                        {estimatedPayout !== null && (
+                          <p className="text-xs font-semibold text-emerald-700">
+                            Estimated payout: ₹{estimatedPayout.toLocaleString("en-IN")}
+                          </p>
+                        )}
+
                         <input
                           type="text"
                           required
@@ -435,6 +510,20 @@ export default function AnnouncementsFeedPage() {
                           placeholder="Pickup address & material condition (required)"
                           className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs outline-none focus:border-neutral-900"
                         />
+
+                        <label className="block cursor-pointer rounded-xl border border-dashed border-neutral-300 bg-white px-3 py-2 text-center text-[11px] font-medium text-neutral-600 hover:border-neutral-400">
+                          {photoFile
+                            ? `Photo attached: ${photoFile.name}`
+                            : "Attach optional photo of material"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) =>
+                              setPhotoFile(e.target.files?.[0] || null)
+                            }
+                            className="hidden"
+                          />
+                        </label>
 
                         <button
                           type="submit"
@@ -492,14 +581,44 @@ export default function AnnouncementsFeedPage() {
                       : "Rejected"}
                   </span>
                 </div>
+                {pledge.photo_url && (
+                  <img
+                    src={pledge.photo_url}
+                    alt="Material"
+                    className="mt-2 h-28 w-full rounded-xl object-cover"
+                  />
+                )}
+                {pledge.pickup_slot && (
+                  <p className="mt-2 text-xs font-semibold text-emerald-700">
+                    Scheduled Pickup: {pledge.pickup_slot}
+                  </p>
+                )}
+                {pledge.actual_quantity != null && (
+                  <p className="mt-1 text-xs font-medium text-neutral-700">
+                    Actual Collected: {pledge.actual_quantity}{" "}
+                    {pledge.announcement_unit || "units"}
+                  </p>
+                )}
                 {pledge.note && (
                   <p className="mt-1.5 text-xs text-neutral-600">
                     Details: {pledge.note}
                   </p>
                 )}
-                <p className="mt-1 text-[11px] text-neutral-400">
-                  Contact shared: {pledge.phone}
-                </p>
+                <div className="mt-2 flex items-center justify-between">
+                  <p className="text-[11px] text-neutral-400">
+                    Contact shared: {pledge.phone}
+                  </p>
+                  {pledge.status === "pending" && (
+                    <button
+                      type="button"
+                      disabled={submittingId === pledge.id}
+                      onClick={() => handleWithdraw(pledge.id)}
+                      className="rounded-lg border border-red-200 px-2.5 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60"
+                    >
+                      Withdraw
+                    </button>
+                  )}
+                </div>
               </div>
             ))
           )}

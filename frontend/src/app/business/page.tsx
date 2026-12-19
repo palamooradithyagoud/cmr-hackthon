@@ -15,6 +15,7 @@ import {
   updateAnnouncementStatus,
   type UrgencyLevel,
 } from "@/lib/api";
+import { formatOfferedRate } from "@/lib/formatters";
 import { clearSession, getSession } from "@/lib/auth";
 
 const CATEGORIES = [
@@ -41,6 +42,11 @@ export default function BusinessPortalPage() {
   );
   const [announcements, setAnnouncements] = useState<AnnouncementRecord[]>([]);
   const [businessPledges, setBusinessPledges] = useState<PledgeRecord[]>([]);
+  const [pledgeFilter, setPledgeFilter] = useState<
+    "all" | "pending" | "accepted" | "collected" | "rejected"
+  >("all");
+  const [pickupSlots, setPickupSlots] = useState<Record<string, string>>({});
+  const [actualWeights, setActualWeights] = useState<Record<string, string>>({});
   const [loadingList, setLoadingList] = useState(false);
 
   // Form state
@@ -58,6 +64,8 @@ export default function BusinessPortalPage() {
   const [whatsappNumber, setWhatsappNumber] = useState("");
   const [locality, setLocality] = useState("");
   const [address, setAddress] = useState("");
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -73,6 +81,13 @@ export default function BusinessPortalPage() {
       ]);
       setAnnouncements(list);
       setBusinessPledges(pledges);
+      const weightDefaults: Record<string, string> = {};
+      for (const p of pledges) {
+        if (p.status === "accepted") {
+          weightDefaults[p.id] = String(p.actual_quantity ?? p.quantity);
+        }
+      }
+      setActualWeights((prev) => ({ ...weightDefaults, ...prev }));
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to load announcements."
@@ -118,26 +133,34 @@ export default function BusinessPortalPage() {
 
     setSubmitting(true);
     try {
-      await createAnnouncement(token, {
-        title: title.trim(),
-        category,
-        required_quantity: qty,
-        unit,
-        description: description.trim(),
-        offered_rate: offeredRate.trim() || null,
-        pickup_mode: pickupMode,
-        urgency,
-        contact_name: contactName.trim(),
-        phone: phone.trim(),
-        whatsapp_number: effectiveWhatsapp,
-        address: address.trim(),
-        locality: locality.trim(),
-      });
+      const formData = new FormData();
+      formData.append("title", title.trim());
+      formData.append("category", category);
+      formData.append("required_quantity", String(qty));
+      formData.append("unit", unit);
+      formData.append("description", description.trim());
+      if (offeredRate.trim()) {
+        formData.append("offered_rate", offeredRate.trim());
+      }
+      formData.append("pickup_mode", pickupMode);
+      formData.append("urgency", urgency);
+      formData.append("contact_name", contactName.trim());
+      formData.append("phone", phone.trim());
+      formData.append("whatsapp_number", effectiveWhatsapp);
+      formData.append("address", address.trim());
+      formData.append("locality", locality.trim());
+      if (imageFile) {
+        formData.append("image", imageFile);
+      }
+
+      await createAnnouncement(token, formData);
 
       setTitle("");
       setRequiredQuantity("");
       setOfferedRate("");
       setDescription("");
+      setImageFile(null);
+      setImagePreview(null);
       setSuccess("Announcement posted! Contributors can now view your requirement.");
       await loadAnnouncements(token);
     } catch (err) {
@@ -172,12 +195,28 @@ export default function BusinessPortalPage() {
     setSuccess(null);
     setBusyId(pledgeId);
     try {
-      const updated = await respondToPledge(token, pledgeId, decision);
+      const slot = decision === "accepted" ? pickupSlots[pledgeId] : undefined;
+      const parsedWeight =
+        decision === "collected" && actualWeights[pledgeId]
+          ? parseFloat(actualWeights[pledgeId])
+          : undefined;
+      const validWeight =
+        parsedWeight !== undefined && !Number.isNaN(parsedWeight) && parsedWeight > 0
+          ? parsedWeight
+          : undefined;
+
+      const updated = await respondToPledge(
+        token,
+        pledgeId,
+        decision,
+        slot,
+        validWeight
+      );
       setSuccess(
         decision === "accepted"
           ? `Accepted ${updated.quantity} ${updated.announcement_unit || ""} from ${updated.contributor_name}. Progress updated!`
           : decision === "collected"
-          ? `Marked ${updated.contributor_name}'s contribution as collected.`
+          ? `Marked ${updated.contributor_name}'s contribution as collected (${updated.actual_quantity ?? updated.quantity} ${updated.announcement_unit || ""}).`
           : `Rejected contribution from ${updated.contributor_name}.`
       );
       await loadAnnouncements(token);
@@ -268,6 +307,60 @@ export default function BusinessPortalPage() {
 
       {activeTab === "tracking" ? (
         <section className="mt-5 space-y-4">
+          {/* 3-Stat Summary Strip */}
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-3 text-center">
+              <p className="text-[10px] font-semibold uppercase text-neutral-500">
+                Pending
+              </p>
+              <p className="mt-0.5 text-base font-bold text-amber-700">
+                {businessPledges.filter((p) => p.status === "pending").length}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-3 text-center">
+              <p className="text-[10px] font-semibold uppercase text-neutral-500">
+                Accepted Qty
+              </p>
+              <p className="mt-0.5 text-base font-bold text-emerald-700">
+                {announcements.reduce((s, a) => s + a.fulfilled_quantity, 0)}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-3 text-center">
+              <p className="text-[10px] font-semibold uppercase text-neutral-500">
+                Remaining
+              </p>
+              <p className="mt-0.5 text-base font-bold text-neutral-900">
+                {Math.max(
+                  0,
+                  announcements.reduce(
+                    (s, a) => s + (a.required_quantity - a.fulfilled_quantity),
+                    0
+                  )
+                )}
+              </p>
+            </div>
+          </div>
+
+          {/* Filter Pills */}
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
+            {(["all", "pending", "accepted", "collected", "rejected"] as const).map(
+              (f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setPledgeFilter(f)}
+                  className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold capitalize transition ${
+                    pledgeFilter === f
+                      ? "bg-neutral-900 text-white"
+                      : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"
+                  }`}
+                >
+                  {f}
+                </button>
+              )
+            )}
+          </div>
+
           {error && (
             <div className="rounded-2xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
               {error}
@@ -279,10 +372,12 @@ export default function BusinessPortalPage() {
             </div>
           )}
 
-          {businessPledges.length === 0 ? (
+          {businessPledges.filter(
+            (p) => pledgeFilter === "all" || p.status === pledgeFilter
+          ).length === 0 ? (
             <div className="rounded-2xl border border-dashed border-neutral-300 bg-neutral-50/70 p-8 text-center">
               <p className="text-sm font-bold text-neutral-900">
-                No Contributions Yet
+                No Contributions Found
               </p>
               <p className="mt-1.5 text-xs leading-relaxed text-neutral-500">
                 When users pledge materials toward your announcements, their
@@ -291,98 +386,165 @@ export default function BusinessPortalPage() {
             </div>
           ) : (
             <div className="space-y-3">
-              {businessPledges.map((pledge) => {
-                const isBusy = busyId === pledge.id;
-                return (
-                  <article
-                    key={pledge.id}
-                    className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-[0_2px_10px_rgba(15,23,42,0.04)]"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-[11px] font-semibold text-neutral-500">
-                          {pledge.announcement_title || "Announcement"}
+              {businessPledges
+                .filter(
+                  (p) => pledgeFilter === "all" || p.status === pledgeFilter
+                )
+                .map((pledge) => {
+                  const isBusy = busyId === pledge.id;
+                  const cleanPhone = pledge.phone.replace(/[^\d]/g, "");
+                  const unit = pledge.announcement_unit || "units";
+                  const waText = encodeURIComponent(
+                    pledge.status === "accepted" || pledge.status === "collected"
+                      ? `Hi ${pledge.contributor_name}, your ${pledge.quantity} ${unit} contribution for "${pledge.announcement_title}" has been accepted by ${businessName}.${pledge.pickup_slot ? ` Pickup slot: ${pledge.pickup_slot}.` : ""}`
+                      : pledge.status === "rejected"
+                      ? `Hi ${pledge.contributor_name}, thank you for your offer on "${pledge.announcement_title}". Unfortunately we cannot accept it right now.`
+                      : `Hi ${pledge.contributor_name}, regarding your ${pledge.quantity} ${unit} contribution for "${pledge.announcement_title}".`
+                  );
+
+                  return (
+                    <article
+                      key={pledge.id}
+                      className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-[0_2px_10px_rgba(15,23,42,0.04)]"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-[11px] font-semibold text-neutral-500">
+                            {pledge.announcement_title || "Announcement"}
+                          </p>
+                          <h3 className="mt-0.5 text-sm font-bold text-neutral-900">
+                            {pledge.contributor_name}
+                          </h3>
+                          <a
+                            href={`tel:${pledge.phone}`}
+                            className="text-xs font-medium text-emerald-700 underline"
+                          >
+                            {pledge.phone}
+                          </a>
+                        </div>
+
+                        <div className="text-right">
+                          <span className="inline-block rounded-full bg-neutral-900 px-2.5 py-0.5 text-xs font-semibold text-white">
+                            {pledge.actual_quantity ?? pledge.quantity} {unit}
+                          </span>
+                          <span
+                            className={`mt-1 block rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold capitalize ${
+                              pledge.status === "pending"
+                                ? "bg-amber-100 text-amber-800"
+                                : pledge.status === "accepted" ||
+                                  pledge.status === "collected"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-red-50 text-red-700"
+                            }`}
+                          >
+                            {pledge.status === "pending"
+                              ? "Waiting Decision"
+                              : pledge.status}
+                          </span>
+                        </div>
+                      </div>
+
+                      {pledge.photo_url && (
+                        <img
+                          src={pledge.photo_url}
+                          alt="Contributed item"
+                          className="mt-2.5 h-32 w-full rounded-xl object-cover"
+                        />
+                      )}
+
+                      {pledge.note && (
+                        <p className="mt-2 rounded-xl bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
+                          {pledge.note}
                         </p>
-                        <h3 className="mt-0.5 text-sm font-bold text-neutral-900">
-                          {pledge.contributor_name}
-                        </h3>
-                        <a
-                          href={`tel:${pledge.phone}`}
-                          className="text-xs font-medium text-emerald-700 underline"
-                        >
-                          {pledge.phone}
-                        </a>
-                      </div>
+                      )}
 
-                      <div className="text-right">
-                        <span className="inline-block rounded-full bg-neutral-900 px-2.5 py-0.5 text-xs font-semibold text-white">
-                          {pledge.quantity} {pledge.announcement_unit || "units"}
-                        </span>
-                        <span
-                          className={`mt-1 block rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold capitalize ${
-                            pledge.status === "pending"
-                              ? "bg-amber-100 text-amber-800"
-                              : pledge.status === "accepted" ||
-                                pledge.status === "collected"
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-red-50 text-red-700"
-                          }`}
-                        >
-                          {pledge.status === "pending"
-                            ? "Waiting Decision"
-                            : pledge.status}
-                        </span>
-                      </div>
-                    </div>
+                      {pledge.pickup_slot && (
+                        <p className="mt-2 text-xs font-semibold text-emerald-700">
+                          Pickup Slot: {pledge.pickup_slot}
+                        </p>
+                      )}
 
-                    {pledge.note && (
-                      <p className="mt-2 rounded-xl bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
-                        {pledge.note}
-                      </p>
-                    )}
-
-                    <div className="mt-3 flex gap-2">
                       {pledge.status === "pending" && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              handlePledgeDecision(pledge.id, "accepted")
+                        <div className="mt-3 space-y-2">
+                          <input
+                            type="text"
+                            value={pickupSlots[pledge.id] || ""}
+                            onChange={(e) =>
+                              setPickupSlots((prev) => ({
+                                ...prev,
+                                [pledge.id]: e.target.value,
+                              }))
                             }
-                            className="flex-1 rounded-xl bg-emerald-600 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
-                          >
-                            Accept Contribution
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              handlePledgeDecision(pledge.id, "rejected")
-                            }
-                            className="flex-1 rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-60"
-                          >
-                            Reject
-                          </button>
-                        </>
+                            placeholder="Optional pickup slot (e.g. Tomorrow 4–6 PM)"
+                            className="w-full rounded-xl border border-neutral-200 px-3 py-2 text-xs outline-none focus:border-neutral-900"
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                handlePledgeDecision(pledge.id, "accepted")
+                              }
+                              className="flex-1 rounded-xl bg-emerald-600 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+                            >
+                              Accept Contribution
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                handlePledgeDecision(pledge.id, "rejected")
+                              }
+                              className="flex-1 rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-60"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </div>
                       )}
 
                       {pledge.status === "accepted" && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() =>
-                            handlePledgeDecision(pledge.id, "collected")
-                          }
-                          className="w-full rounded-xl bg-neutral-900 py-2 text-xs font-semibold text-white transition hover:bg-neutral-800 disabled:opacity-60"
-                        >
-                          Mark as Collected
-                        </button>
+                        <div className="mt-3 flex items-center gap-2">
+                          <input
+                            type="number"
+                            min="0.1"
+                            step="0.01"
+                            value={actualWeights[pledge.id] || ""}
+                            onChange={(e) =>
+                              setActualWeights((prev) => ({
+                                ...prev,
+                                [pledge.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={`Actual ${unit}`}
+                            className="w-28 rounded-xl border border-neutral-200 px-3 py-2 text-xs font-semibold outline-none focus:border-neutral-900"
+                          />
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handlePledgeDecision(pledge.id, "collected")
+                            }
+                            className="flex-1 rounded-xl bg-neutral-900 py-2 text-xs font-semibold text-white transition hover:bg-neutral-800 disabled:opacity-60"
+                          >
+                            Mark Collected
+                          </button>
+                        </div>
                       )}
-                    </div>
-                  </article>
-                );
-              })}
+
+                      {cleanPhone && (
+                        <a
+                          href={`https://wa.me/${cleanPhone}?text=${waText}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-2.5 block w-full rounded-xl border border-emerald-200 bg-emerald-50 py-2 text-center text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                        >
+                          Notify on WhatsApp
+                        </a>
+                      )}
+                    </article>
+                  );
+                })}
             </div>
           )}
         </section>
@@ -407,6 +569,35 @@ export default function BusinessPortalPage() {
             <h2 className="text-sm font-bold text-neutral-900">
               Post Bulk Material Requirement
             </h2>
+
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+                Sample Material Photo (Optional)
+              </label>
+              <label className="mt-1 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-neutral-300 bg-white p-2.5 text-center transition hover:border-neutral-400">
+                {imagePreview ? (
+                  <img
+                    src={imagePreview}
+                    alt="Requirement preview"
+                    className="h-32 w-full rounded-lg object-cover"
+                  />
+                ) : (
+                  <span className="py-2 text-xs font-medium text-neutral-500">
+                    Tap to upload sample photo of material needed
+                  </span>
+                )}
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    setImageFile(file);
+                    setImagePreview(file ? URL.createObjectURL(file) : null);
+                  }}
+                  className="hidden"
+                />
+              </label>
+            </div>
 
             <div>
               <label className="block text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
@@ -495,13 +686,13 @@ export default function BusinessPortalPage() {
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
-                  Offered Rate (Optional)
+                  Offered Rate (₹/{unit})
                 </label>
                 <input
                   type="text"
                   value={offeredRate}
                   onChange={(e) => setOfferedRate(e.target.value)}
-                  placeholder="e.g. ₹30/kg"
+                  placeholder={`e.g. 20 (auto ₹20/${unit})`}
                   className="mt-1 w-full rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs outline-none focus:border-neutral-900"
                 />
               </div>
@@ -669,6 +860,14 @@ export default function BusinessPortalPage() {
                       </span>
                     </div>
 
+                    {item.image_url && (
+                      <img
+                        src={item.image_url}
+                        alt={item.title}
+                        className="mt-2.5 h-36 w-full rounded-xl object-cover"
+                      />
+                    )}
+
                     <p className="mt-1.5 text-xs leading-relaxed text-neutral-600">
                       {item.description}
                     </p>
@@ -680,9 +879,9 @@ export default function BusinessPortalPage() {
                           {item.fulfilled_quantity} / {item.required_quantity}{" "}
                           {item.unit} collected
                         </span>
-                        {item.offered_rate && (
+                        {formatOfferedRate(item.offered_rate, item.unit) && (
                           <span className="text-emerald-700">
-                            {item.offered_rate}
+                            {formatOfferedRate(item.offered_rate, item.unit)}
                           </span>
                         )}
                       </div>
