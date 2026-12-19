@@ -1,4 +1,4 @@
-# CircularOS
+# ANGADI
 
 **Give Every Resource Its Next Useful Life.**  
 Powered by **Chitti**, an autonomous multimodal Circular Economy Multi-Agent System.
