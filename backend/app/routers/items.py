@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
@@ -17,6 +18,7 @@ from app.schemas import (
     OfferRespondRequest,
     PlaceBidRequest,
     StopBidRequest,
+    UpdatePriceRequest,
 )
 
 router = APIRouter(prefix="/api/items", tags=["items"])
@@ -61,6 +63,7 @@ async def create_sell_item(
     description: str = Form(..., min_length=5, max_length=1000),
     category: str = Form("General"),
     base_price: float = Form(..., gt=0),
+    listing_type: Literal["auction", "direct_sale"] = Form("auction"),
     image: UploadFile = File(...),
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -94,7 +97,7 @@ async def create_sell_item(
         category=category.strip() or "General",
         image_url=public_url,
         base_price=round(base_price, 2),
-        status="auction",
+        status=listing_type,
         auction_ends_at=now + timedelta(hours=24),
     )
     db.add(item)
@@ -284,6 +287,30 @@ def buy_direct_sale_item(
     return item
 
 
+@router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_item(
+    item_id: str,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    item = db.get(AppItem, item_id)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+    if item.seller_id != user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not the item owner")
+
+    # Best-effort cleanup of local uploaded file if stored under UPLOAD_ROOT/user.id
+    if item.image_url and f"/uploads/{user.id}/" in item.image_url:
+        filename = item.image_url.rsplit("/", 1)[-1]
+        candidate = (UPLOAD_ROOT / user.id / filename).resolve()
+        if candidate.parent == (UPLOAD_ROOT / user.id).resolve() and candidate.is_file():
+            candidate.unlink(missing_ok=True)
+
+    db.delete(item)
+    db.commit()
+    return None
+
+
 @router.post("/{item_id}/negotiate", response_model=OfferOut, status_code=status.HTTP_201_CREATED)
 def submit_negotiation_offer(
     item_id: str,
@@ -393,5 +420,73 @@ def simulate_expiry_for_demo(
     item.auction_ends_at = datetime.now(timezone.utc) - timedelta(seconds=5)
     db.commit()
     resolve_expired_auctions(db)
+    db.refresh(item)
+    return item
+
+
+@router.patch("/{item_id}/price", response_model=ItemOut)
+def update_direct_sale_price(
+    item_id: str,
+    body: UpdatePriceRequest,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    item = db.get(AppItem, item_id)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+    if item.seller_id != user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not the item owner")
+    if item.status != "direct_sale":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Price can only be edited on Normal Sale items",
+        )
+    item.base_price = round(body.price, 2)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+@router.post("/{item_id}/cancel", response_model=ItemOut)
+def cancel_direct_sale_item(
+    item_id: str,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    item = db.get(AppItem, item_id)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+    if item.seller_id != user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not the item owner")
+    if item.status != "direct_sale":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only Normal Sale items can be cancelled here",
+        )
+    item.status = "cancelled"
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+@router.post("/{item_id}/move-to-auction", response_model=ItemOut)
+def move_direct_sale_to_auction(
+    item_id: str,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    item = db.get(AppItem, item_id)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+    if item.seller_id != user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not the item owner")
+    if item.status != "direct_sale":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only Normal Sale items can be moved to auction",
+        )
+    item.status = "auction"
+    item.auction_ends_at = datetime.now(timezone.utc) + timedelta(hours=24)
+    db.commit()
     db.refresh(item)
     return item
