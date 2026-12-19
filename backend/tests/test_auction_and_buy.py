@@ -145,3 +145,20 @@ def test_full_sell_bid_and_buy_flow():
         ids = {i["id"] for i in my_bids.json()}
         assert fridge["id"] in ids
         assert chair["id"] in ids
+
+        # 12. Non-owner cannot delete seller's item; owner can delete it
+        temp = _create_item(client, seller_token, "Temp Lamp", "Furniture", 400)
+        forbidden_del = client.delete(
+            f"/api/items/{temp['id']}",
+            headers={"Authorization": f"Bearer {buyer1_token}"},
+        )
+        assert forbidden_del.status_code == 403
+
+        deleted = client.delete(
+            f"/api/items/{temp['id']}",
+            headers={"Authorization": f"Bearer {seller_token}"},
+        )
+        assert deleted.status_code == 204
+        after_del = client.get("/api/items/auctions?q=Temp%20Lamp")
+        assert after_del.status_code == 200
+        assert all(i["id"] != temp["id"] for i in after_del.json())

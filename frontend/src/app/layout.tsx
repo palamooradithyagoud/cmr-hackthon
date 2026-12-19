@@ -1,16 +1,27 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "LoopLocal — Circular Economy Ecosystem",
-  description:
-    "Connecting households, businesses, collectors, recyclers, and repair services into one local circular economy.",
+  title: "ANGADI — Sign In",
+  description: "Sign in to ANGADI.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
-    <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col font-sans">{children}</body>
+    <html lang="en">
+      <body className="min-h-dvh w-full overflow-x-clip bg-white antialiased">
+        {children}
+      </body>
     </html>
   );
 }
