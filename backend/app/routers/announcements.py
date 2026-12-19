@@ -1,13 +1,31 @@
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+import anyio
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser, get_current_user
 from app.config import settings
 from app.db import AppAnnouncement, AppPledge, get_db
+from app.services.n8n_automation import (
+    is_n8n_pledge_configured,
+    is_supabase_storage_configured,
+    normalize_whatsapp_digits,
+    trigger_n8n_pledge_webhook,
+    upload_image_to_supabase_storage,
+)
 from app.schemas import (
     AnnouncementCreateRequest,
     AnnouncementOut,
@@ -50,7 +68,18 @@ async def _save_uploaded_image(
     target_dir.mkdir(parents=True, exist_ok=True)
     fname = f"{uuid4().hex}{ext}"
     (target_dir / fname).write_bytes(raw_bytes)
-    return f"{settings.backend_public_url.rstrip('/')}/uploads/{subfolder}/{owner_id}/{fname}"
+    public_url = f"{settings.backend_public_url.rstrip('/')}/uploads/{subfolder}/{owner_id}/{fname}"
+    if is_supabase_storage_configured():
+        supabase_url = await anyio.to_thread.run_sync(
+            upload_image_to_supabase_storage,
+            f"{subfolder}/{owner_id}",
+            fname,
+            raw_bytes,
+            image.content_type,
+        )
+        if supabase_url:
+            public_url = supabase_url
+    return public_url
 
 
 def _attach_queue_counts(
@@ -260,6 +289,7 @@ def delete_announcement(
 )
 async def create_pledge(
     announcement_id: str,
+    background_tasks: BackgroundTasks,
     contributor_name: str = Form(..., min_length=2, max_length=80),
     phone: str = Form(..., min_length=6, max_length=30),
     quantity: float = Form(..., gt=0),
@@ -300,6 +330,36 @@ async def create_pledge(
     db.add(pledge)
     db.commit()
     db.refresh(pledge)
+
+    if is_n8n_pledge_configured():
+        target_wa = normalize_whatsapp_digits(announcement.whatsapp_number or announcement.phone)
+        if target_wa:
+            webhook_payload = {
+                "event": "business_request_pledge",
+                "pledge_id": pledge.id,
+                "announcement_id": announcement.id,
+                "announcement_title": announcement.title,
+                "announcement_category": announcement.category,
+                "required_quantity": announcement.required_quantity,
+                "unit": announcement.unit,
+                "offered_rate": announcement.offered_rate,
+                "business_name": announcement.business_name,
+                "business_contact_name": announcement.contact_name,
+                "business_whatsapp": target_wa,
+                "business_phone": normalize_whatsapp_digits(announcement.phone),
+                "business_locality": announcement.locality,
+                "seller_id": user.id,
+                "seller_name": pledge.contributor_name,
+                "seller_phone": normalize_whatsapp_digits(pledge.phone),
+                "seller_phone_display": pledge.phone,
+                "offered_quantity": pledge.quantity,
+                "note": pledge.note,
+                "photo_url": pledge.photo_url,
+                "status": pledge.status,
+                "created_at": pledge.created_at.isoformat() if pledge.created_at else None,
+            }
+            background_tasks.add_task(trigger_n8n_pledge_webhook, webhook_payload)
+
     return _serialize_pledge(pledge, announcement)
 
 

@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     supabase_storage_bucket: str = "item-images"
     supabase_default_seller_id: str = ""
     n8n_webhook_url: str = ""
+    n8n_pledge_webhook_url: str = ""
     n8n_webhook_header_name: str = "X-Webhook-Secret"
     n8n_webhook_secret: str = ""
     n8n_webhook_timeout_seconds: float = 10.0

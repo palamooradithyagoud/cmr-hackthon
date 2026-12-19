@@ -5,6 +5,8 @@ from app.config import settings
 from app.services.n8n_automation import (
     insert_sell_item_in_supabase,
     map_listing_type_for_n8n,
+    normalize_whatsapp_digits,
+    trigger_n8n_pledge_webhook,
     trigger_n8n_published_webhook,
     upload_image_to_supabase_storage,
 )
@@ -123,3 +125,45 @@ def test_unconfigured_env_skips_safely(monkeypatch):
         is None
     )
     assert trigger_n8n_published_webhook("auction", "55555555-5555-5555-5555-555555555555") is False
+
+
+def test_normalize_whatsapp_digits():
+    assert normalize_whatsapp_digits("9876543210") == "919876543210"
+    assert normalize_whatsapp_digits("09876543210") == "919876543210"
+    assert normalize_whatsapp_digits("+91 91234 56789") == "919123456789"
+    assert normalize_whatsapp_digits("") == ""
+
+
+def test_trigger_n8n_pledge_webhook_sends_real_seller_and_business_details(monkeypatch):
+    monkeypatch.setattr(
+        settings,
+        "n8n_pledge_webhook_url",
+        "https://cmrproject.app.n8n.cloud/webhook/business-request-pledge",
+    )
+    monkeypatch.setattr(settings, "n8n_webhook_header_name", "x-webhook-secret")
+    monkeypatch.setattr(settings, "n8n_webhook_secret", "shared-secret")
+
+    mock_client = MagicMock()
+    mock_client.__enter__.return_value = mock_client
+    mock_client.post.return_value = _mock_response(200, {"message": "Workflow was started"})
+
+    payload = {
+        "event": "business_request_pledge",
+        "pledge_id": "66666666-6666-6666-6666-666666666666",
+        "announcement_title": "HDPE Plastic Scrap",
+        "business_whatsapp": "919876543210",
+        "seller_name": "Demo Seller",
+        "seller_phone": "919123456789",
+        "offered_quantity": 25.0,
+        "unit": "kg",
+        "note": "Ready for pickup today",
+    }
+
+    with patch("app.services.n8n_automation.httpx.Client", return_value=mock_client):
+        ok = trigger_n8n_pledge_webhook(payload)
+
+    assert ok is True
+    assert mock_client.post.call_args.args[0].endswith("/webhook/business-request-pledge")
+    assert mock_client.post.call_args.kwargs["headers"]["x-webhook-secret"] == "shared-secret"
+    assert mock_client.post.call_args.kwargs["json"]["seller_phone"] == "919123456789"
+    assert mock_client.post.call_args.kwargs["json"]["business_whatsapp"] == "919876543210"
