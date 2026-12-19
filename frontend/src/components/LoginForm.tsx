@@ -29,7 +29,7 @@ export function LoginForm({ visible }: LoginFormProps) {
   const [accountType, setAccountType] = useState<AccountType>("users");
   const [name, setName] = useState("");
   const [businessCode, setBusinessCode] = useState("");
-  const [email, setEmail] = useState("");
+  const [mobileNumber, setMobileNumber] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +45,8 @@ export function LoginForm({ visible }: LoginFormProps) {
     setError(null);
     setStatusMessage(null);
 
-    const trimmedEmail = email.trim();
+    const trimmedMobile = mobileNumber.trim();
+    const digitsOnly = trimmedMobile.replace(/\D/g, "");
     if (mode === "signup" && name.trim().length < 2) {
       setError(
         isBusiness
@@ -54,8 +55,8 @@ export function LoginForm({ visible }: LoginFormProps) {
       );
       return;
     }
-    if (!trimmedEmail || !trimmedEmail.includes("@")) {
-      setError("Please enter a valid email address.");
+    if (digitsOnly.length < 10 || digitsOnly.length > 15) {
+      setError("Please enter a valid mobile number.");
       return;
     }
     if (password.length < 6) {
@@ -68,7 +69,7 @@ export function LoginForm({ visible }: LoginFormProps) {
       window.setTimeout(resolve, 1400)
     );
     const authAttempt = loginWithUsername(
-      trimmedEmail.slice(0, 60),
+      trimmedMobile.slice(0, 60),
       isBusiness ? "business" : "user"
     )
       .then((res) => {
@@ -88,8 +89,8 @@ export function LoginForm({ visible }: LoginFormProps) {
       const roleLabel = isBusiness ? "Business" : "User";
       setStatusMessage(
         mode === "login"
-          ? `Signed in (${roleLabel}) as ${trimmedEmail}`
-          : `${roleLabel} account created for ${trimmedEmail}`
+          ? `Signed in (${roleLabel}) as ${trimmedMobile}`
+          : `${roleLabel} account created for ${trimmedMobile}`
       );
     });
   };
@@ -263,20 +264,19 @@ export function LoginForm({ visible }: LoginFormProps) {
 
                 <div>
                   <label
-                    htmlFor="auth-email"
+                    htmlFor="auth-mobile"
                     className="mb-1.5 block text-xs font-medium text-neutral-700"
                   >
-                    {isBusiness ? "Work email" : "Email address"}
+                    Mobile number
                   </label>
                   <input
-                    id="auth-email"
-                    type="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder={
-                      isBusiness ? "owner@yourstore.com" : "you@example.com"
-                    }
+                    id="auth-mobile"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    value={mobileNumber}
+                    onChange={(e) => setMobileNumber(e.target.value)}
+                    placeholder="+91 98765 43210"
                     className="h-11 w-full rounded-xl border border-neutral-200 bg-neutral-50/70 px-3.5 text-sm text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-[#BBA5FF] focus:bg-white focus:ring-3 focus:ring-[#BBA5FF]/25"
                   />
                 </div>
