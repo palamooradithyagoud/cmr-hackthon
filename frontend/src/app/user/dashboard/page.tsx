@@ -60,11 +60,11 @@ export default function UserDashboardPage() {
     {
       title: "Buy with Auction",
       description:
-        "Browse live local auctions and direct-sale items to place bids or purchase recoverable goods.",
-      href: "#",
+        "Browse live local auctions by category, place bids, or buy items from the normal sale list.",
+      href: "/user/buy",
       icon: ShoppingBag,
-      active: false,
-      badge: "Coming Soon",
+      active: true,
+      badge: "Active",
     },
     {
       title: "Repair",

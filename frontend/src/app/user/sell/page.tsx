@@ -20,7 +20,10 @@ import {
 import {
   createSellItem,
   fetchDirectSaleItems,
+  fetchItemOffers,
   fetchMyListings,
+  type OfferRecord,
+  respondToOffer,
   type SellItem,
   simulateAuctionExpiry,
   stopAuctionEarly,
@@ -55,6 +58,7 @@ export default function SellWithAuctionPage() {
 
   const [myListings, setMyListings] = useState<SellItem[]>([]);
   const [directSaleList, setDirectSaleList] = useState<SellItem[]>([]);
+  const [offersByItem, setOffersByItem] = useState<Record<string, OfferRecord[]>>({});
   const [loadingItems, setLoadingItems] = useState(false);
 
   const [activeTab, setActiveTab] = useState<
@@ -91,6 +95,18 @@ export default function SellWithAuctionPage() {
       ]);
       setMyListings(mine);
       setDirectSaleList(direct);
+
+      const offerEntries = await Promise.all(
+        direct.map(async (item) => {
+          try {
+            const offers = await fetchItemOffers(item.id);
+            return [item.id, offers] as const;
+          } catch {
+            return [item.id, [] as OfferRecord[]] as const;
+          }
+        })
+      );
+      setOffersByItem(Object.fromEntries(offerEntries));
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to load listings."
@@ -195,6 +211,26 @@ export default function SellWithAuctionPage() {
       setError(err instanceof Error ? err.message : "Action failed.");
     } finally {
       setActionItemId(null);
+    }
+  }
+
+  async function handleRespondOffer(
+    offerId: string,
+    action: "accepted" | "rejected"
+  ) {
+    if (!token) return;
+    setError(null);
+    setSuccess(null);
+    try {
+      const updated = await respondToOffer(token, offerId, action);
+      setSuccess(
+        action === "accepted"
+          ? `Offer of ₹${updated.amount} accepted! Item marked as sold.`
+          : `Offer of ₹${updated.amount} rejected.`
+      );
+      await loadData(token);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to respond.");
     }
   }
 
@@ -642,6 +678,63 @@ export default function SellWithAuctionPage() {
                             <Timer className="h-3 w-3" />
                             Demo: Simulate 24h End
                           </button>
+                        </div>
+                      )}
+
+                      {item.status === "direct_sale" && isOwner && (
+                        <div className="space-y-2 border-t border-slate-100 bg-slate-50/70 p-4">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                            Negotiation Offers
+                          </p>
+                          {(offersByItem[item.id] || []).filter(
+                            (o) => o.status === "pending"
+                          ).length === 0 ? (
+                            <p className="text-xs text-slate-500">
+                              No pending offers yet.
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              {(offersByItem[item.id] || [])
+                                .filter((o) => o.status === "pending")
+                                .map((offer) => (
+                                  <div
+                                    key={offer.id}
+                                    className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                                  >
+                                    <span>
+                                      <strong>{offer.buyer_username}</strong>{" "}
+                                      offered <strong>₹{offer.amount}</strong>
+                                    </span>
+                                    <div className="flex gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleRespondOffer(
+                                            offer.id,
+                                            "accepted"
+                                          )
+                                        }
+                                        className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                                      >
+                                        Accept
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleRespondOffer(
+                                            offer.id,
+                                            "rejected"
+                                          )
+                                        }
+                                        className="rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                                      >
+                                        Reject
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

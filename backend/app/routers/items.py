@@ -2,14 +2,22 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser, get_current_user
 from app.config import settings
-from app.db import AppBid, AppItem, get_db
-from app.schemas import BidOut, ItemOut, PlaceBidRequest, StopBidRequest
+from app.db import AppBid, AppItem, AppOffer, get_db
+from app.schemas import (
+    BidOut,
+    ItemOut,
+    NegotiateRequest,
+    OfferOut,
+    OfferRespondRequest,
+    PlaceBidRequest,
+    StopBidRequest,
+)
 
 router = APIRouter(prefix="/api/items", tags=["items"])
 
@@ -108,24 +116,61 @@ def get_my_listings(
     ).all()
 
 
+def _notify_outbid_whatsapp_stub(previous_bidder_id: str, item_title: str, new_amount: float) -> None:
+    """Hook for future WhatsApp outbid automation (Twilio / WhatsApp Cloud API)."""
+    print(
+        f"[whatsapp-stub] Notify user {previous_bidder_id}: outbid on '{item_title}' (new bid: ₹{new_amount})"
+    )
+
+
 @router.get("/auctions", response_model=list[ItemOut])
-def get_active_auctions(db: Session = Depends(get_db)):
+def get_active_auctions(
+    category: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
     resolve_expired_auctions(db)
-    return db.scalars(
-        select(AppItem)
-        .where(AppItem.status == "auction")
-        .order_by(AppItem.auction_ends_at.asc())
-    ).all()
+    stmt = select(AppItem).where(AppItem.status == "auction")
+    if category and category != "All":
+        stmt = stmt.where(AppItem.category == category)
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        stmt = stmt.where(or_(AppItem.title.ilike(pattern), AppItem.description.ilike(pattern)))
+    return db.scalars(stmt.order_by(AppItem.auction_ends_at.asc())).all()
 
 
 @router.get("/direct-sale", response_model=list[ItemOut])
-def get_direct_sale_items(db: Session = Depends(get_db)):
+def get_direct_sale_items(
+    category: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
     resolve_expired_auctions(db)
-    return db.scalars(
-        select(AppItem)
-        .where(AppItem.status == "direct_sale")
-        .order_by(AppItem.created_at.desc())
+    stmt = select(AppItem).where(AppItem.status == "direct_sale")
+    if category and category != "All":
+        stmt = stmt.where(AppItem.category == category)
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        stmt = stmt.where(or_(AppItem.title.ilike(pattern), AppItem.description.ilike(pattern)))
+    return db.scalars(stmt.order_by(AppItem.created_at.desc())).all()
+
+
+@router.get("/my-bids", response_model=list[ItemOut])
+def get_my_bids_and_purchases(
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    resolve_expired_auctions(db)
+    bid_item_ids = db.scalars(
+        select(AppBid.item_id).where(AppBid.bidder_id == user.id).distinct()
     ).all()
+    stmt = select(AppItem).where(
+        or_(
+            AppItem.id.in_(bid_item_ids) if bid_item_ids else False,
+            AppItem.highest_bidder_id == user.id,
+        )
+    )
+    return db.scalars(stmt.order_by(AppItem.created_at.desc())).all()
 
 
 @router.post("/{item_id}/stop-bid", response_model=ItemOut)
@@ -194,6 +239,7 @@ def place_bid(
             detail=f"Bid must be higher than current highest bid ({item.current_highest_bid})",
         )
 
+    previous_bidder_id = item.highest_bidder_id
     bid = AppBid(item_id=item_id, bidder_id=user.id, amount=amount)
     db.add(bid)
     item.current_highest_bid = amount
@@ -201,7 +247,123 @@ def place_bid(
     item.bid_count += 1
     db.commit()
     db.refresh(item)
+
+    if previous_bidder_id and previous_bidder_id != user.id:
+        _notify_outbid_whatsapp_stub(previous_bidder_id, item.title, amount)
+
     return item
+
+
+@router.post("/{item_id}/buy", response_model=ItemOut)
+def buy_direct_sale_item(
+    item_id: str,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    resolve_expired_auctions(db)
+    item = db.get(AppItem, item_id)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+    if item.status != "direct_sale":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Item is not available for direct purchase",
+        )
+    if item.seller_id == user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot buy your own listing",
+        )
+
+    item.status = "sold"
+    item.highest_bidder_id = user.id
+    item.current_highest_bid = item.base_price
+    item.sold_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+@router.post("/{item_id}/negotiate", response_model=OfferOut, status_code=status.HTTP_201_CREATED)
+def submit_negotiation_offer(
+    item_id: str,
+    body: NegotiateRequest,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    resolve_expired_auctions(db)
+    item = db.get(AppItem, item_id)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+    if item.status != "direct_sale":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Negotiation is only available for Normal Sale items",
+        )
+    if item.seller_id == user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot negotiate on your own listing",
+        )
+
+    offer = AppOffer(
+        item_id=item_id,
+        buyer_id=user.id,
+        buyer_username=user.username,
+        amount=round(body.amount, 2),
+        status="pending",
+    )
+    db.add(offer)
+    db.commit()
+    db.refresh(offer)
+    return offer
+
+
+@router.get("/{item_id}/offers", response_model=list[OfferOut])
+def get_item_offers(item_id: str, db: Session = Depends(get_db)):
+    return db.scalars(
+        select(AppOffer)
+        .where(AppOffer.item_id == item_id)
+        .order_by(AppOffer.created_at.desc())
+    ).all()
+
+
+@router.post("/offers/{offer_id}/respond", response_model=OfferOut)
+def respond_to_offer(
+    offer_id: str,
+    body: OfferRespondRequest,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    offer = db.get(AppOffer, offer_id)
+    if not offer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Offer not found")
+    item = db.get(AppItem, offer.item_id)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+    if item.seller_id != user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not the item owner")
+    if offer.status != "pending":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Offer is already '{offer.status}'",
+        )
+
+    offer.status = body.action
+    if body.action == "accepted":
+        if item.status != "direct_sale":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Item is no longer available for sale",
+            )
+        item.status = "sold"
+        item.highest_bidder_id = offer.buyer_id
+        item.current_highest_bid = offer.amount
+        item.sold_at = datetime.now(timezone.utc)
+
+    db.commit()
+    db.refresh(offer)
+    return offer
 
 
 @router.get("/{item_id}/bids", response_model=list[BidOut])
