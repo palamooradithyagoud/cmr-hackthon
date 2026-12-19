@@ -31,6 +31,13 @@ export default function RepairPage() {
       router.replace("/");
       return;
     }
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const preItem = params.get("item");
+      const preProblem = params.get("problem");
+      if (preItem) setItemName(preItem);
+      if (preProblem) setProblemDescription(preProblem);
+    }
     setToken(session.token);
     setLoadingAuth(false);
   }, [router]);
@@ -160,25 +167,67 @@ export default function RepairPage() {
           <label className="block text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
             Item Photo
           </label>
-          <label className="mt-1.5 flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-neutral-300 bg-white p-3 text-center transition hover:border-neutral-400">
-            {imagePreview ? (
+          {imagePreview && (
+            <div className="mt-1.5 overflow-hidden rounded-2xl border border-neutral-200 bg-white p-1.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={imagePreview}
                 alt="Broken item preview"
                 className="h-36 w-full rounded-xl object-cover"
               />
-            ) : (
-              <div className="py-4 text-xs font-medium text-neutral-500">
-                Tap to upload photo of broken item
-              </div>
-            )}
-            <input
-              type="file"
-              accept="image/*"
-              onChange={handleImageChange}
-              className="hidden"
-            />
-          </label>
+            </div>
+          )}
+          <div className="mt-1.5 grid grid-cols-2 gap-2">
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-neutral-300 bg-white px-3 py-3 text-xs font-medium text-neutral-700 transition hover:border-neutral-400 active:scale-[0.98]">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+                <circle cx="12" cy="13" r="3" />
+              </svg>
+              <span>Camera</span>
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleImageChange}
+                className="hidden"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-neutral-300 bg-white px-3 py-3 text-xs font-medium text-neutral-700 transition hover:border-neutral-400 active:scale-[0.98]">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="5" width="18" height="14" rx="2" />
+                <circle cx="8.5" cy="10.5" r="1.5" />
+                <path d="m21 16-5-5-6 6-2.5-2.5L3 19" />
+              </svg>
+              <span>Gallery</span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleImageChange}
+                className="hidden"
+              />
+            </label>
+          </div>
         </div>
 
         <div>

@@ -23,6 +23,7 @@ import {
   CategoryIcon,
   type CategoryId,
 } from "@/components/CategoryIcons";
+import { AngadiAiView } from "@/components/AngadiAiView";
 
 type BottomTab = "home" | "ai" | "chats" | "profile";
 
@@ -62,6 +63,10 @@ export function AngadiHomeSkeleton() {
   useEffect(() => {
     const active = getSession();
     setCurrentUser(active?.user ?? null);
+    if (typeof window !== "undefined") {
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      if (tab === "ai") setActiveTab("ai");
+    }
   }, []);
 
   useEffect(() => {
@@ -232,9 +237,15 @@ export function AngadiHomeSkeleton() {
         className={`relative z-20 w-full bg-white text-neutral-900 ${
           profileOpen
             ? "h-dvh cursor-pointer overflow-hidden shadow-[0_24px_60px_rgba(10,8,30,0.45)] will-change-transform"
-            : "min-h-dvh overflow-x-clip pb-28"
+            : activeTab === "ai"
+              ? "min-h-dvh overflow-x-clip"
+              : "min-h-dvh overflow-x-clip pb-28"
         }`}
       >
+        {activeTab === "ai" ? (
+          <AngadiAiView onBack={() => setActiveTab("home")} />
+        ) : (
+        <>
         {/* Sticky frosted navbar pinned across the entire page scroll */}
         <header
           className={`sticky top-0 z-30 flex h-14 items-center justify-between px-4 transition-all duration-200 ${
@@ -655,6 +666,8 @@ export function AngadiHomeSkeleton() {
             )}
           </section>
         </div>
+        </>
+        )}
       </motion.div>
 
       {/* Floating Bottom Navigation Bar: pinned to viewport bottom, moves & scales with the white screen */}
@@ -842,7 +855,9 @@ export function AngadiHomeSkeleton() {
         <nav
           aria-label="Bottom navigation"
           className={`absolute bottom-[max(14px,env(safe-area-inset-bottom))] left-1/2 grid w-[calc(100%-32px)] max-w-[408px] -translate-x-1/2 grid-cols-5 items-center rounded-[26px] border border-neutral-200/80 bg-white/95 px-2.5 py-2 shadow-[0_8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl ${
-            profileOpen ? "pointer-events-none" : "pointer-events-auto"
+            profileOpen || activeTab === "ai"
+              ? "pointer-events-none hidden"
+              : "pointer-events-auto"
           }`}
         >
           <button

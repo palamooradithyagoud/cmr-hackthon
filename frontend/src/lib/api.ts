@@ -266,3 +266,269 @@ export async function findRepairShops(
   if (!res.ok) throw new Error(await parseError(res));
   return res.json();
 }
+
+// ==========================================
+// Chitti AI Mode Types & Client Helpers
+// ==========================================
+
+export interface AiMediaDraft {
+  filename: string;
+  mimeType: string;
+  base64Data: string;
+}
+
+export interface AiDetectedObject {
+  name: string;
+  category: string;
+  estimatedQuantity: number;
+  materials: string[];
+  visibleDamage: string[];
+  confidence: number;
+}
+
+export interface AiRepairDiagnostics {
+  possibleFaults: string[];
+  repairComplexity: string;
+  diySafe: boolean;
+  safeSteps: string[];
+  estimatedPartsCostUsd: number;
+  estimatedLabourCostUsd: number;
+  qualifiedTechnicianRecommended: boolean;
+  safetyPrecautions: string;
+}
+
+export interface AiMarketIntelligence {
+  secondHandValueRangeUsd: string;
+  replacementCostRangeUsd: string;
+  recoverableMaterialValueUsd: string;
+  demandLevel: string;
+  estimatedTransportCostUsd: number;
+  marketNotes: string;
+}
+
+export interface AiResearchReport {
+  productSpecsSummary: string;
+  repairDiagnostics: AiRepairDiagnostics;
+  marketIntelligence: AiMarketIntelligence;
+  localServiceTypes: string[];
+  citations: Array<{ title: string; url: string; accessedAt: string }>;
+  provider: string;
+  groundingUsed: boolean;
+}
+
+export interface AiMatchedStakeholder {
+  id: string;
+  orgName: string;
+  stakeholderType: string;
+  acceptedMaterials: string[];
+  locationLabel: string;
+  lat: number;
+  lng: number;
+  distanceKm: number;
+  serviceRadiusKm: number;
+  verified: boolean;
+  matchScore: number;
+  matchReasons: string[];
+}
+
+export interface AiPathwayOption {
+  pathway: string;
+  label: string;
+  feasible: boolean;
+  score: number;
+  estimatedGrossValue: number;
+  estimatedCost: number;
+  estimatedTransportCost: number;
+  netRecoveryValue: number;
+  co2AvoidedKg: number;
+  rationale: string;
+}
+
+export interface AiDecisionRanking {
+  recommendedPathway: string;
+  repairVsReplaceVerdict: string;
+  estimatedReplacementCost: number;
+  pathways: AiPathwayOption[];
+  explanation: string;
+  uncertaintyNote: string;
+}
+
+export interface AiProposedAction {
+  actionType: string;
+  label: string;
+  description: string;
+}
+
+export interface AiInvestigation {
+  id: string;
+  itemId: string;
+  state: string;
+  confidenceScore: number | null;
+  recommendedPathway: string | null;
+  decisionRankingJson: AiDecisionRanking | null;
+  assumptionsJson: string[] | null;
+  clarifyingQuestions: string[] | null;
+  createdAt: string;
+  item: {
+    id: string;
+    title: string;
+    category: string | null;
+    conditionGrade: string | null;
+    quantity: number;
+    mediaUrls: string[];
+  };
+  visionFactsJson: {
+    summary: string;
+    objects: AiDetectedObject[];
+    primaryMaterials: string[];
+    conditionGrade: string;
+    conditionRationale: string;
+    detectedFacts: string[];
+    hazardFlags: string[];
+    safetyNotice?: string | null;
+    transcript?: string | null;
+    researchReport?: AiResearchReport | null;
+    matchedStakeholders?: AiMatchedStakeholder[];
+    proposedActions?: AiProposedAction[];
+  } | null;
+  agentRuns?: Array<{
+    id: string;
+    stepName: string;
+    status: string;
+    durationMs?: number;
+  }>;
+  approvals?: Array<{
+    id: string;
+    actionType: string;
+    status: string;
+  }>;
+}
+
+export interface AiPulseResponse {
+  indicators: {
+    totalInvestigations: number;
+    verifiedRecoveries: number;
+    openCivicIssues: number;
+    activeHotspots: number;
+    activeBusinessDemands: number;
+  };
+  issues: Array<{
+    id: string;
+    issueType: string;
+    description: string;
+    locationLabel: string;
+    lat: number;
+    lng: number;
+    status: string;
+  }>;
+  demands: Array<{
+    id: string;
+    businessName: string;
+    materialCategory: string;
+    quantityNeededKg: number;
+    maxPricePerKg: number;
+    locationLabel: string;
+    lat: number;
+    lng: number;
+  }>;
+  stakeholders: Array<{
+    id: string;
+    orgName: string;
+    stakeholderType: string;
+    locationLabel: string;
+    lat: number;
+    lng: number;
+  }>;
+}
+
+export async function listAiInvestigations(): Promise<AiInvestigation[]> {
+  const res = await fetch(`${API_BASE_URL}/api/ai/investigations`);
+  if (!res.ok) throw new Error(await parseError(res));
+  const data = await res.json();
+  return data.investigations ?? [];
+}
+
+export async function getAiInvestigation(
+  invId: string
+): Promise<AiInvestigation> {
+  const res = await fetch(`${API_BASE_URL}/api/ai/investigations/${invId}`);
+  if (!res.ok) throw new Error(await parseError(res));
+  const data = await res.json();
+  return data.investigation;
+}
+
+export async function createAiInvestigation(payload: {
+  title?: string;
+  description?: string;
+  media: AiMediaDraft[];
+}): Promise<AiInvestigation> {
+  const res = await fetch(`${API_BASE_URL}/api/ai/investigations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  const data = await res.json();
+  return data.investigation;
+}
+
+export async function clarifyAiInvestigation(
+  invId: string,
+  answers: Array<{ question: string; answer: string }>
+): Promise<AiInvestigation> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/ai/investigations/${invId}/clarify`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ answers }),
+    }
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+  const data = await res.json();
+  return data.investigation;
+}
+
+export async function approveAiAction(
+  invId: string,
+  actionType: string,
+  label: string
+): Promise<AiInvestigation> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/ai/investigations/${invId}/approve`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ actionType, label }),
+    }
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+  const data = await res.json();
+  return data.investigation;
+}
+
+export async function fetchAiPulse(): Promise<AiPulseResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/ai/pulse`);
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function reportAiIssue(payload: {
+  locationLabel: string;
+  description: string;
+  issueType?: "DUMPING" | "OVERFLOW" | "HAZARD" | "UNCOLLECTED";
+}): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/ai/issues`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ issueType: "DUMPING", ...payload }),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+}
+
+export async function resolveAiIssue(issueId: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/ai/issues/${issueId}/resolve`, {
+    method: "PATCH",
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+}

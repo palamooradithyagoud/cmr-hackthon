@@ -10,6 +10,13 @@ class Settings(BaseSettings):
     backend_public_url: str = "http://127.0.0.1:8000"
     cors_origins: str = "http://localhost:3000"
     google_maps_api_key: str = ""
+    groq_api_key: str = ""
+    groq_text_model: str = "openai/gpt-oss-120b"
+    groq_audio_model: str = "whisper-large-v3-turbo"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
+    nvidia_api_key: str = ""
+    nvidia_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
 
     model_config = SettingsConfigDict(env_file=str(ENV_PATH), env_file_encoding="utf-8", extra="ignore")
 

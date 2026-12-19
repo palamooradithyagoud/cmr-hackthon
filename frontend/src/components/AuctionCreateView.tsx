@@ -65,6 +65,7 @@ export function AuctionCreateView({ mode = "auction" }: AuctionCreateViewProps) 
   const router = useRouter();
   const prefersReducedMotion = useReducedMotion();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const photosRef = useRef<PhotoPreview[]>([]);
 
   const [step, setStep] = useState<1 | 2>(1);
@@ -82,6 +83,20 @@ export function AuctionCreateView({ mode = "auction" }: AuctionCreateViewProps) 
   photosRef.current = photos;
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const preTitle = params.get("title");
+      const preDesc = params.get("description");
+      const prePrice = params.get("price");
+      const preCat = params.get("category") as CategoryId | null;
+      if (preCat && AUCTION_CATEGORIES.some((c) => c.id === preCat)) {
+        setSelectedCategory(preCat);
+        setStep(2);
+      }
+      if (preTitle) setTitle(preTitle);
+      if (preDesc) setDescription(preDesc);
+      if (prePrice) setPrice(prePrice);
+    }
     return () => {
       for (const photo of photosRef.current) {
         URL.revokeObjectURL(photo.url);
@@ -475,6 +490,14 @@ export function AuctionCreateView({ mode = "auction" }: AuctionCreateViewProps) 
                     onChange={handleAddPhotos}
                     className="hidden"
                   />
+                  <input
+                    ref={cameraInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handleAddPhotos}
+                    className="hidden"
+                  />
 
                   <div className="grid grid-cols-3 gap-2.5">
                     {photos.map((photo) => (
@@ -512,30 +535,56 @@ export function AuctionCreateView({ mode = "auction" }: AuctionCreateViewProps) 
                     ))}
 
                     {photos.length < MAX_PHOTOS && (
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-neutral-300 bg-neutral-50/70 text-neutral-500 transition hover:border-neutral-400 hover:bg-neutral-100/70 active:scale-[0.98]"
-                      >
-                        <svg
-                          width="22"
-                          height="22"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.7"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => cameraInputRef.current?.click()}
+                          className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-neutral-300 bg-neutral-50/70 text-neutral-600 transition hover:border-neutral-400 hover:bg-neutral-100/70 active:scale-[0.98]"
                         >
-                          <rect x="3" y="5" width="18" height="14" rx="2" />
-                          <circle cx="8.5" cy="10.5" r="1.5" />
-                          <path d="m21 16-5-5-6 6-2.5-2.5L3 19" />
-                        </svg>
-                        <span className="text-[11px] font-medium">
-                          Add photo
-                        </span>
-                      </button>
+                          <svg
+                            width="22"
+                            height="22"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.75"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+                            <circle cx="12" cy="13" r="3" />
+                          </svg>
+                          <span className="text-[11px] font-medium">
+                            Camera
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-neutral-300 bg-neutral-50/70 text-neutral-500 transition hover:border-neutral-400 hover:bg-neutral-100/70 active:scale-[0.98]"
+                        >
+                          <svg
+                            width="22"
+                            height="22"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.7"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <rect x="3" y="5" width="18" height="14" rx="2" />
+                            <circle cx="8.5" cy="10.5" r="1.5" />
+                            <path d="m21 16-5-5-6 6-2.5-2.5L3 19" />
+                          </svg>
+                          <span className="text-[11px] font-medium">
+                            Gallery
+                          </span>
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
