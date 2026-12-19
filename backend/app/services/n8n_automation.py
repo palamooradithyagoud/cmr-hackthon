@@ -29,6 +29,20 @@ def is_n8n_configured() -> bool:
     return bool((settings.n8n_webhook_url or "").strip())
 
 
+def is_n8n_pledge_configured() -> bool:
+    return bool((settings.n8n_pledge_webhook_url or "").strip())
+
+
+def normalize_whatsapp_digits(raw_phone: str | None) -> str:
+    """Normalize a phone string to digits-only E.164 (prefixes 91 for 10-digit Indian numbers)."""
+    digits = "".join(ch for ch in (raw_phone or "") if ch.isdigit())
+    if len(digits) == 10:
+        return f"91{digits}"
+    if len(digits) == 11 and digits.startswith("0"):
+        return f"91{digits[1:]}"
+    return digits
+
+
 def _supabase_headers(content_type: str = "application/json") -> dict[str, str]:
     key = settings.supabase_service_role_key.strip()
     return {
@@ -132,13 +146,7 @@ def map_listing_type_for_n8n(listing_type: str) -> str:
     return "auction" if listing_type == "auction" else "listing"
 
 
-def trigger_n8n_published_webhook(listing_type: str, item_id: str) -> bool:
-    """POST {'type': 'auction' | 'listing', 'id': '<uuid>'} to n8n after publication."""
-    webhook_url = (settings.n8n_webhook_url or "").strip()
-    if not webhook_url:
-        logger.info("Skipping n8n webhook: N8N_WEBHOOK_URL is not configured.")
-        return False
-
+def _build_n8n_headers() -> dict[str, str] | None:
     headers = {"Content-Type": "application/json"}
     header_name = (settings.n8n_webhook_header_name or "").strip()
     header_secret = (settings.n8n_webhook_secret or "").strip()
@@ -148,8 +156,21 @@ def trigger_n8n_published_webhook(listing_type: str, item_id: str) -> bool:
                 "Invalid N8N_WEBHOOK_HEADER_NAME '%s': HTTP header names cannot contain whitespace.",
                 header_name,
             )
-            return False
+            return None
         headers[header_name] = header_secret
+    return headers
+
+
+def trigger_n8n_published_webhook(listing_type: str, item_id: str) -> bool:
+    """POST {'type': 'auction' | 'listing', 'id': '<uuid>'} to n8n after publication."""
+    webhook_url = (settings.n8n_webhook_url or "").strip()
+    if not webhook_url:
+        logger.info("Skipping n8n webhook: N8N_WEBHOOK_URL is not configured.")
+        return False
+
+    headers = _build_n8n_headers()
+    if headers is None:
+        return False
 
     payload = {
         "type": map_listing_type_for_n8n(listing_type),
@@ -176,4 +197,38 @@ def trigger_n8n_published_webhook(listing_type: str, item_id: str) -> bool:
         return True
     except Exception as exc:
         logger.warning("n8n webhook request failed for item %s: %s", item_id, exc)
+        return False
+
+
+def trigger_n8n_pledge_webhook(payload: dict) -> bool:
+    """POST business-request pledge details to the second n8n WhatsApp workflow."""
+    webhook_url = (settings.n8n_pledge_webhook_url or "").strip()
+    if not webhook_url:
+        logger.info("Skipping n8n pledge webhook: N8N_PLEDGE_WEBHOOK_URL is not configured.")
+        return False
+
+    headers = _build_n8n_headers()
+    if headers is None:
+        return False
+
+    pledge_id = payload.get("pledge_id", "unknown")
+    try:
+        with httpx.Client(timeout=settings.n8n_webhook_timeout_seconds) as client:
+            resp = client.post(webhook_url, json=payload, headers=headers)
+        if resp.status_code >= 300:
+            logger.warning(
+                "n8n pledge webhook returned %s for pledge %s: %s",
+                resp.status_code,
+                pledge_id,
+                resp.text[:300],
+            )
+            return False
+        logger.info(
+            "n8n pledge webhook triggered (%s) for pledge %s",
+            resp.status_code,
+            pledge_id,
+        )
+        return True
+    except Exception as exc:
+        logger.warning("n8n pledge webhook request failed for pledge %s: %s", pledge_id, exc)
         return False
