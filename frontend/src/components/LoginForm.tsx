@@ -80,18 +80,18 @@ export function LoginForm({ visible }: LoginFormProps) {
       });
 
     void Promise.all([minDelay, authAttempt]).then(() => {
-      if (mode === "login" && !isBusiness) {
+      if (isBusiness) {
+        router.push("/business");
+        return;
+      }
+      if (mode === "login") {
         router.push("/users");
         return;
       }
 
       setSubmitting(false);
       const roleLabel = isBusiness ? "Business" : "User";
-      setStatusMessage(
-        mode === "login"
-          ? `Signed in (${roleLabel}) as ${trimmedMobile}`
-          : `${roleLabel} account created for ${trimmedMobile}`
-      );
+      setStatusMessage(`${roleLabel} account created for ${trimmedMobile}`);
     });
   };
 

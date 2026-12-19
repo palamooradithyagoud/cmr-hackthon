@@ -145,6 +145,54 @@ class AppChatMessage(Base):
     )
 
 
+class AppAnnouncement(Base):
+    __tablename__ = "app_announcements"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    business_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("app_users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    business_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    title: Mapped[str] = mapped_column(String(140), nullable=False)
+    category: Mapped[str] = mapped_column(String(60), nullable=False, default="Metal & Scrap")
+    required_quantity: Mapped[float] = mapped_column(Float, nullable=False)
+    unit: Mapped[str] = mapped_column(String(20), nullable=False, default="kg")
+    fulfilled_quantity: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    offered_rate: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    pickup_mode: Mapped[str] = mapped_column(String(30), nullable=False, default="both")
+    urgency: Mapped[str] = mapped_column(String(30), nullable=False, default="standard")
+    contact_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    phone: Mapped[str] = mapped_column(String(30), nullable=False)
+    whatsapp_number: Mapped[str] = mapped_column(String(30), nullable=False)
+    address: Mapped[str] = mapped_column(Text, nullable=False)
+    locality: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open", index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class AppPledge(Base):
+    __tablename__ = "app_pledges"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    announcement_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("app_announcements.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    contributor_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("app_users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    contributor_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    phone: Mapped[str] = mapped_column(String(30), nullable=False)
+    quantity: Mapped[float] = mapped_column(Float, nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
 def _build_engine():
     db_url = (settings.database_url or "").strip()
     if db_url.startswith("postgresql://"):

@@ -11,6 +11,7 @@ from app.auth import CurrentUser, create_access_token, get_current_user
 from app.config import settings
 from app.db import AppUser, get_db, init_db
 from app.routers.ai import router as ai_router
+from app.routers.announcements import router as announcements_router
 from app.routers.items import router as items_router
 from app.routers.notifications import router as notifications_router
 from app.routers.repair import router as repair_router
@@ -43,6 +44,7 @@ app.add_middleware(
 app.mount("/uploads", StaticFiles(directory=str(UPLOAD_ROOT)), name="uploads")
 app.include_router(items_router)
 app.include_router(repair_router)
+app.include_router(announcements_router)
 app.include_router(ai_router)
 app.include_router(notifications_router)
 

@@ -12,9 +12,11 @@ import {
 } from "motion/react";
 import { LOGO_HEIGHT, LOGO_PIECES, LOGO_WIDTH } from "@/lib/logoAnimationSpec";
 import {
+  type AnnouncementRecord,
   fetchActiveAuctions,
   fetchDirectSaleItems,
   fetchNotifications,
+  fetchOpenAnnouncements,
   getNotificationStreamUrl,
   markAllNotificationsRead,
   markNotificationRead,
@@ -37,6 +39,7 @@ const SEARCH_TOPICS = ANGADI_CATEGORIES.map((c) => c.searchTerm);
 
 const DRAWER_MENU_ITEMS = [
   { label: "About ANGADI", href: null },
+  { label: "Business Announcements", href: "/announcements" },
   { label: "My Listings", href: "/my-auctions?tab=sale" },
   { label: "My Auctions", href: "/my-auctions?tab=auctions" },
   { label: "Reset Password", href: null },
@@ -49,6 +52,7 @@ export function AngadiHomeSkeleton() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [auctions, setAuctions] = useState<SellItem[]>([]);
   const [popularItems, setPopularItems] = useState<SellItem[]>([]);
+  const [announcements, setAnnouncements] = useState<AnnouncementRecord[]>([]);
   const [showAllAuctions, setShowAllAuctions] = useState(false);
   const [activeTab, setActiveTab] = useState<BottomTab>("home");
   const [profileOpen, setProfileOpen] = useState(false);
@@ -181,8 +185,12 @@ export function AngadiHomeSkeleton() {
     Promise.all([
       fetchActiveAuctions(undefined, searchQuery).catch(() => [] as SellItem[]),
       fetchDirectSaleItems(undefined, searchQuery).catch(() => [] as SellItem[]),
-    ]).then(([liveAuctions, directItems]) => {
+      fetchOpenAnnouncements(undefined, searchQuery).catch(
+        () => [] as AnnouncementRecord[]
+      ),
+    ]).then(([liveAuctions, directItems, openAnnouncements]) => {
       if (cancelled) return;
+      setAnnouncements(openAnnouncements);
       const filteredAuctions = liveAuctions.filter((item) =>
         matchesSelectedCategory(item.category)
       );
@@ -728,6 +736,51 @@ export function AngadiHomeSkeleton() {
                           {formatInr(item.base_price)}
                         </span>
                       </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Business Announcements section (rendered cleanly with px-4 alignment) */}
+          {announcements.length > 0 && (
+            <section className="px-4 pt-6">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[15px] font-semibold tracking-tight text-neutral-900">
+                  Business Announcements
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => router.push("/announcements")}
+                  className="text-xs font-medium text-[#FF827D] transition hover:opacity-80"
+                >
+                  View All
+                </button>
+              </div>
+
+              <div className="mt-3 space-y-2.5">
+                {announcements.slice(0, 3).map((ann) => (
+                  <article
+                    key={ann.id}
+                    onClick={() => router.push("/announcements")}
+                    className="cursor-pointer rounded-2xl border border-neutral-100 bg-white p-3.5 shadow-[0_2px_12px_rgba(15,23,42,0.04)] transition hover:border-neutral-300"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold text-neutral-700">
+                          {ann.category}
+                        </span>
+                        <h3 className="mt-1 text-sm font-semibold text-neutral-900">
+                          {ann.title}
+                        </h3>
+                        <p className="text-[11px] text-neutral-500">
+                          {ann.business_name} · {ann.locality}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] font-semibold text-neutral-800">
+                        {ann.required_quantity} {ann.unit}
+                      </span>
                     </div>
                   </article>
                 ))}

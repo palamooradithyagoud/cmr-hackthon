@@ -713,3 +713,213 @@ export async function sendChatMessage(
   if (!res.ok) throw new Error(await parseError(res));
   return res.json();
 }
+
+// ==========================================
+// Business Announcements & User Contributions
+// ==========================================
+
+export type AnnouncementStatus = "open" | "fulfilled" | "closed";
+export type PickupMode = "pickup" | "dropoff" | "both";
+export type UrgencyLevel = "urgent_48h" | "standard" | "ongoing";
+
+export interface AnnouncementRecord {
+  id: string;
+  business_id: string;
+  business_name: string;
+  title: string;
+  category: string;
+  required_quantity: number;
+  unit: string;
+  fulfilled_quantity: number;
+  description: string;
+  offered_rate: string | null;
+  pickup_mode: PickupMode;
+  urgency: UrgencyLevel;
+  contact_name: string;
+  phone: string;
+  whatsapp_number: string;
+  address: string;
+  locality: string;
+  status: AnnouncementStatus;
+  queue_count?: number;
+  created_at: string;
+}
+
+export interface AnnouncementCreatePayload {
+  title: string;
+  category: string;
+  required_quantity: number;
+  unit: "kg" | "tons" | "units" | "liters";
+  description: string;
+  offered_rate?: string | null;
+  pickup_mode: PickupMode;
+  urgency: UrgencyLevel;
+  contact_name: string;
+  phone: string;
+  whatsapp_number: string;
+  address: string;
+  locality: string;
+}
+
+export async function createAnnouncement(
+  token: string,
+  payload: AnnouncementCreatePayload
+): Promise<AnnouncementRecord> {
+  const res = await fetch(`${getApiBaseUrl()}/api/announcements`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function fetchMyAnnouncements(
+  token: string
+): Promise<AnnouncementRecord[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/announcements/mine`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function updateAnnouncementStatus(
+  token: string,
+  announcementId: string,
+  status: AnnouncementStatus
+): Promise<AnnouncementRecord> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/announcements/${announcementId}/status`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ status }),
+    }
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function deleteAnnouncement(
+  token: string,
+  announcementId: string
+): Promise<void> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/announcements/${announcementId}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+}
+
+export interface PledgeRecord {
+  id: string;
+  announcement_id: string;
+  announcement_title?: string | null;
+  announcement_unit?: string | null;
+  contributor_id: string;
+  contributor_name: string;
+  phone: string;
+  quantity: number;
+  note: string | null;
+  status: "pending" | "accepted" | "collected" | "rejected";
+  created_at: string;
+}
+
+export async function fetchOpenAnnouncements(
+  category?: string,
+  q?: string
+): Promise<AnnouncementRecord[]> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/announcements${buildFilterQuery(category, q)}`
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function createPledge(
+  token: string,
+  announcementId: string,
+  payload: {
+    contributor_name: string;
+    phone: string;
+    quantity: number;
+    note: string;
+  }
+): Promise<PledgeRecord> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/announcements/${announcementId}/pledge`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function fetchMyPledges(token: string): Promise<PledgeRecord[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/announcements/my-pledges`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function fetchAnnouncementPledges(
+  token: string,
+  announcementId: string
+): Promise<PledgeRecord[]> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/announcements/${announcementId}/pledges`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function fetchBusinessPledges(
+  token: string
+): Promise<PledgeRecord[]> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/announcements/business/pledges`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function respondToPledge(
+  token: string,
+  pledgeId: string,
+  status: "accepted" | "rejected" | "collected"
+): Promise<PledgeRecord> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/announcements/pledges/${pledgeId}`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ status }),
+    }
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
