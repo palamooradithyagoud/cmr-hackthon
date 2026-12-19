@@ -26,6 +26,16 @@ async function parseError(res: Response): Promise<string> {
   try {
     const data = await res.json();
     if (typeof data?.detail === "string") return data.detail;
+    if (Array.isArray(data?.detail) && data.detail.length > 0) {
+      return data.detail
+        .map((err: { loc?: unknown[]; msg?: string }) => {
+          const field = Array.isArray(err.loc)
+            ? String(err.loc[err.loc.length - 1] ?? "field")
+            : "field";
+          return `${field}: ${err.msg || "invalid value"}`;
+        })
+        .join(", ");
+    }
   } catch {
     // ignore JSON parse failure
   }
@@ -547,6 +557,7 @@ export interface AnnouncementRecord {
   unit: string;
   fulfilled_quantity: number;
   description: string;
+  image_url?: string | null;
   offered_rate: string | null;
   pickup_mode: PickupMode;
   urgency: UrgencyLevel;
@@ -578,15 +589,12 @@ export interface AnnouncementCreatePayload {
 
 export async function createAnnouncement(
   token: string,
-  payload: AnnouncementCreatePayload
+  formData: FormData
 ): Promise<AnnouncementRecord> {
   const res = await fetch(`${API_BASE_URL}/api/announcements`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(payload),
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData,
   });
   if (!res.ok) throw new Error(await parseError(res));
   return res.json();
@@ -643,6 +651,9 @@ export interface PledgeRecord {
   phone: string;
   quantity: number;
   note: string | null;
+  photo_url?: string | null;
+  pickup_slot?: string | null;
+  actual_quantity?: number | null;
   status: "pending" | "accepted" | "collected" | "rejected";
   created_at: string;
 }
@@ -661,26 +672,32 @@ export async function fetchOpenAnnouncements(
 export async function createPledge(
   token: string,
   announcementId: string,
-  payload: {
-    contributor_name: string;
-    phone: string;
-    quantity: number;
-    note: string;
-  }
+  formData: FormData
 ): Promise<PledgeRecord> {
   const res = await fetch(
     `${API_BASE_URL}/api/announcements/${announcementId}/pledge`,
     {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
     }
   );
   if (!res.ok) throw new Error(await parseError(res));
   return res.json();
+}
+
+export async function withdrawPledge(
+  token: string,
+  pledgeId: string
+): Promise<void> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/announcements/pledges/${pledgeId}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!res.ok) throw new Error(await parseError(res));
 }
 
 export async function fetchMyPledges(token: string): Promise<PledgeRecord[]> {
@@ -716,7 +733,9 @@ export async function fetchBusinessPledges(
 export async function respondToPledge(
   token: string,
   pledgeId: string,
-  status: "accepted" | "rejected" | "collected"
+  status: "accepted" | "rejected" | "collected",
+  pickupSlot?: string,
+  actualQuantity?: number
 ): Promise<PledgeRecord> {
   const res = await fetch(
     `${API_BASE_URL}/api/announcements/pledges/${pledgeId}`,
@@ -726,7 +745,11 @@ export async function respondToPledge(
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({
+        status,
+        pickup_slot: pickupSlot?.trim() || null,
+        actual_quantity: actualQuantity ?? null,
+      }),
     }
   );
   if (!res.ok) throw new Error(await parseError(res));

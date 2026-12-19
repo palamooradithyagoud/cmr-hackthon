@@ -115,18 +115,18 @@ class RepairSearchResponse(BaseModel):
 
 
 class AnnouncementCreateRequest(BaseModel):
-    title: str = Field(..., min_length=3, max_length=140)
+    title: str = Field(..., min_length=2, max_length=140)
     category: str = Field("Metal & Scrap", min_length=2, max_length=60)
     required_quantity: float = Field(..., gt=0)
     unit: Literal["kg", "tons", "units", "liters"] = "kg"
-    description: str = Field(..., min_length=5, max_length=1000)
+    description: str = Field(..., min_length=2, max_length=1000)
     offered_rate: str | None = Field(default=None, max_length=60)
     pickup_mode: Literal["pickup", "dropoff", "both"] = "both"
     urgency: Literal["urgent_48h", "standard", "ongoing"] = "standard"
     contact_name: str = Field(..., min_length=2, max_length=80)
-    phone: str = Field(..., min_length=6, max_length=30)
-    whatsapp_number: str = Field(..., min_length=6, max_length=30)
-    address: str = Field(..., min_length=4, max_length=400)
+    phone: str = Field(..., min_length=4, max_length=30)
+    whatsapp_number: str = Field(..., min_length=4, max_length=30)
+    address: str = Field(..., min_length=2, max_length=400)
     locality: str = Field(..., min_length=2, max_length=100)
 
 
@@ -144,6 +144,7 @@ class AnnouncementOut(BaseModel):
     unit: str
     fulfilled_quantity: float
     description: str
+    image_url: str | None = None
     offered_rate: str | None = None
     pickup_mode: str
     urgency: str
@@ -171,6 +172,8 @@ class PledgeCreateRequest(BaseModel):
 
 class PledgeRespondRequest(BaseModel):
     status: Literal["accepted", "rejected", "collected"]
+    pickup_slot: str | None = Field(default=None, max_length=120)
+    actual_quantity: float | None = Field(default=None, gt=0)
 
 
 class PledgeOut(BaseModel):
@@ -183,6 +186,9 @@ class PledgeOut(BaseModel):
     phone: str
     quantity: float
     note: str | None = None
+    photo_url: str | None = None
+    pickup_slot: str | None = None
+    actual_quantity: float | None = None
     status: Literal["pending", "accepted", "collected", "rejected"]
     created_at: datetime
 

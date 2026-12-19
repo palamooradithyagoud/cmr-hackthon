@@ -2,6 +2,21 @@ export function formatInr(amount: number): string {
   return `₹${amount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 }
 
+export function formatOfferedRate(
+  rate: string | null | undefined,
+  unit: string
+): string | null {
+  const trimmed = rate?.trim();
+  if (!trimmed) return null;
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    return `₹${trimmed}/${unit}`;
+  }
+  if (/^\d+(\.\d+)?\s*\//.test(trimmed)) {
+    return `₹${trimmed}`;
+  }
+  return trimmed;
+}
+
 export function formatTimeRemaining(endsAtIso: string): string {
   const diffMs = new Date(endsAtIso).getTime() - Date.now();
   if (Number.isNaN(diffMs) || diffMs <= 0) return "Ended";
