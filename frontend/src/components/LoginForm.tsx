@@ -215,11 +215,9 @@ export function LoginForm({ visible, onModeChange }: LoginFormProps) {
   };
 
   const toggleMode = () => {
-    setMode((prev) => {
-      const next = prev === "login" ? "signup" : "login";
-      onModeChange?.(next);
-      return next;
-    });
+    const next = mode === "login" ? "signup" : "login";
+    setMode(next);
+    onModeChange?.(next);
     setOtpChallenge(null);
     setOtpCode("");
     setError(null);
