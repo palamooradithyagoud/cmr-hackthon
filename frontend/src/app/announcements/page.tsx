@@ -79,9 +79,11 @@ export default function AnnouncementsFeedPage() {
       return;
     }
     setToken(session.token);
-    setUsername(session.user.username);
-    setContributorName(session.user.username);
-    if (/^\d{7,15}$/.test(session.user.username)) {
+    const displayName = session.user.full_name?.trim() || session.user.username;
+    setUsername(displayName);
+    setContributorName(session.user.full_name?.trim() || "");
+    const phoneDigits = session.user.username.replace(/\D/g, "");
+    if (phoneDigits.length >= 10 && phoneDigits.length <= 15) {
       setPhone(session.user.username);
     }
     setLoadingAuth(false);

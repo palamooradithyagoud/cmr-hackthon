@@ -15,15 +15,23 @@ import {
   type AnnouncementRecord,
   fetchActiveAuctions,
   fetchDirectSaleItems,
+  fetchMe,
   fetchNotifications,
   fetchOpenAnnouncements,
   getNotificationStreamUrl,
   markAllNotificationsRead,
   markNotificationRead,
+  updateProfileName,
   type AppNotificationRecord,
   type SellItem,
 } from "@/lib/api";
-import { clearSession, getSession, type AuthUser } from "@/lib/auth";
+import {
+  clearSession,
+  getSession,
+  getUserInitials,
+  saveSession,
+  type AuthUser,
+} from "@/lib/auth";
 import { formatInr, formatTimeRemaining } from "@/lib/formatters";
 import {
   ANGADI_CATEGORIES,
@@ -45,6 +53,57 @@ const DRAWER_MENU_ITEMS = [
   { label: "Reset Password", href: null },
   { label: "Help desk", href: null },
 ] as const;
+
+function getNotifMeta(notifType: string): {
+  label: string;
+  pillClass: string;
+  dotClass: string;
+} {
+  switch (notifType) {
+    case "view":
+      return {
+        label: "Viewed",
+        pillClass: "bg-sky-50 text-sky-700",
+        dotClass: "bg-sky-500",
+      };
+    case "offer":
+      return {
+        label: "Negotiation",
+        pillClass: "bg-violet-50 text-violet-700",
+        dotClass: "bg-[#8B6EFF]",
+      };
+    case "offer_accepted":
+      return {
+        label: "Accepted",
+        pillClass: "bg-emerald-50 text-emerald-700",
+        dotClass: "bg-emerald-500",
+      };
+    case "offer_rejected":
+      return {
+        label: "Declined",
+        pillClass: "bg-[#FF827D]/15 text-red-700",
+        dotClass: "bg-[#FF827D]",
+      };
+    case "bid":
+      return {
+        label: "Auction Bid",
+        pillClass: "bg-amber-50 text-amber-800",
+        dotClass: "bg-amber-500",
+      };
+    case "message":
+      return {
+        label: "Message",
+        pillClass: "bg-teal-50 text-teal-800",
+        dotClass: "bg-teal-500",
+      };
+    default:
+      return {
+        label: "Update",
+        pillClass: "bg-neutral-100 text-neutral-600",
+        dotClass: "bg-neutral-400",
+      };
+  }
+}
 
 export function AngadiHomeSkeleton() {
   const router = useRouter();
@@ -82,11 +141,24 @@ export function AngadiHomeSkeleton() {
     buyerId: string;
   } | null>(null);
   const [chatTick, setChatTick] = useState(0);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [savingName, setSavingName] = useState(false);
 
   useEffect(() => {
     const active = getSession();
     setCurrentUser(active?.user ?? null);
     setAuthToken(active?.token ?? null);
+    if (active?.token) {
+      fetchMe(active.token)
+        .then((fresh) => {
+          setCurrentUser(fresh);
+          saveSession(active.token, fresh);
+        })
+        .catch(() => {
+          // keep cached session if offline
+        });
+    }
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const tab = params.get("tab");
@@ -208,16 +280,17 @@ export function AngadiHomeSkeleton() {
   }, [selectedCategory, searchQuery]);
 
   useEffect(() => {
-    if (!profileOpen && !createMenuOpen) return;
+    if (!profileOpen && !createMenuOpen && !notifOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setProfileOpen(false);
         setCreateMenuOpen(false);
+        setNotifOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [profileOpen, createMenuOpen]);
+  }, [profileOpen, createMenuOpen, notifOpen]);
 
   useEffect(() => {
     if (!createToast) return;
@@ -264,17 +337,125 @@ export function AngadiHomeSkeleton() {
             Menu
           </h2>
 
-          {/* Avatar box + Signed-in User Name/Role */}
+          {/* Avatar box + Signed-in User Name, Mobile & Role */}
           <div className="mt-5">
-            <div className="flex h-[92px] w-[92px] items-center justify-center rounded-2xl border border-dashed border-white/30 bg-white/10 text-2xl font-bold uppercase text-white/90">
-              {currentUser ? currentUser.username.slice(0, 2) : ""}
+            <div className="flex h-[84px] w-[84px] items-center justify-center rounded-2xl border border-white/25 bg-white/10 text-2xl font-bold uppercase text-white">
+              {getUserInitials(currentUser) ? (
+                getUserInitials(currentUser)
+              ) : (
+                <svg
+                  width="32"
+                  height="32"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="text-white/80"
+                  aria-hidden="true"
+                >
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
+              )}
             </div>
             {currentUser ? (
               <div className="mt-4">
-                <p className="truncate text-[15px] font-semibold text-white">
+                {editingName ? (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const trimmed = nameDraft.trim();
+                      if (trimmed.length < 2 || !authToken || savingName) return;
+                      setSavingName(true);
+                      try {
+                        const updated = await updateProfileName(authToken, trimmed);
+                        setCurrentUser(updated);
+                        saveSession(authToken, updated);
+                        setEditingName(false);
+                      } catch {
+                        // ignore transient error
+                      } finally {
+                        setSavingName(false);
+                      }
+                    }}
+                    className="space-y-2"
+                  >
+                    <input
+                      type="text"
+                      value={nameDraft}
+                      onChange={(e) => setNameDraft(e.target.value)}
+                      placeholder="Enter your name"
+                      autoFocus
+                      className="h-9 w-full rounded-lg border border-white/25 bg-white/10 px-2.5 text-sm font-medium text-white outline-none placeholder:text-white/45 focus:border-white/60"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="submit"
+                        disabled={savingName || nameDraft.trim().length < 2}
+                        className="rounded-lg bg-white px-3 py-1 text-xs font-semibold text-[#2B285A] disabled:opacity-50"
+                      >
+                        {savingName ? "Saving..." : "Save"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingName(false)}
+                        className="rounded-lg px-2 py-1 text-xs font-medium text-white/70 hover:text-white"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    {currentUser.full_name?.trim() ? (
+                      <>
+                        <p className="truncate text-[16px] font-bold text-white">
+                          {currentUser.full_name}
+                        </p>
+                        <button
+                          type="button"
+                          aria-label="Edit name"
+                          onClick={() => {
+                            setNameDraft(currentUser.full_name ?? "");
+                            setEditingName(true);
+                          }}
+                          className="shrink-0 rounded-md p-1 text-white/55 transition hover:bg-white/10 hover:text-white"
+                        >
+                          <svg
+                            width="13"
+                            height="13"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <path d="M12 20h9" />
+                            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                          </svg>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNameDraft("");
+                          setEditingName(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/25 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-white/20"
+                      >
+                        + Add your name
+                      </button>
+                    )}
+                  </div>
+                )}
+                <p className="mt-1 truncate text-[13.5px] font-medium text-white/80">
                   {currentUser.username}
                 </p>
-                <p className="mt-0.5 text-xs uppercase tracking-wider text-white/55">
+                <p className="mt-0.5 text-[11px] uppercase tracking-wider text-white/50">
                   {currentUser.role} account
                 </p>
               </div>
@@ -406,7 +587,11 @@ export function AngadiHomeSkeleton() {
           <button
             type="button"
             aria-label="Notifications"
-            onClick={() => setNotifOpen(true)}
+            onClick={() => {
+              setProfileOpen(false);
+              setCreateMenuOpen(false);
+              setNotifOpen(true);
+            }}
             className="relative flex h-9 w-9 items-center justify-center rounded-full text-neutral-800 transition hover:bg-neutral-100/80 active:scale-95"
           >
             <svg
@@ -1118,6 +1303,7 @@ export function AngadiHomeSkeleton() {
             onClick={(e) => {
               e.stopPropagation();
               setCreateMenuOpen(false);
+              setNotifOpen(false);
               setActiveTab("profile");
               setProfileOpen((prev) => !prev);
             }}
@@ -1151,167 +1337,246 @@ export function AngadiHomeSkeleton() {
       {/* Real-time Toast Alert (product view / new offer / chat) */}
       <AnimatePresence>
         {liveToast && (
-          <motion.button
-            type="button"
+          <motion.div
             initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -18 }}
             animate={{ opacity: 1, y: 0 }}
             exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -16 }}
-            onClick={() => {
-              const n = liveToast;
-              setLiveToast(null);
-              if (authToken) void markNotificationRead(authToken, n.id);
-              if (
-                (n.notif_type === "offer" ||
-                  n.notif_type === "message" ||
-                  n.notif_type === "offer_accepted" ||
-                  n.notif_type === "offer_rejected") &&
-                n.item_id &&
-                n.buyer_id
-              ) {
-                setChatTarget({ itemId: n.item_id, buyerId: n.buyer_id });
-                setActiveTab("chats");
-              } else if (n.item_id) {
-                router.push(`/auction/${n.item_id}`);
-              }
-            }}
-            className="fixed left-1/2 top-4 z-50 flex w-[calc(100%-32px)] max-w-[408px] -translate-x-1/2 items-center gap-3 rounded-2xl border border-neutral-200/90 bg-white/95 px-3.5 py-2.5 text-left shadow-[0_12px_32px_rgba(15,23,42,0.14)] backdrop-blur-xl"
+            className="fixed left-1/2 top-3 z-50 flex w-[calc(100%-24px)] max-w-[416px] -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-neutral-200/90 bg-white/95 p-2.5 pl-3.5 shadow-[0_12px_32px_rgba(15,23,42,0.14)] backdrop-blur-xl"
           >
-            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500" />
-            <div className="min-w-0 flex-1">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-neutral-500">
-                {liveToast.notif_type === "view"
-                  ? "Product Viewed"
-                  : liveToast.notif_type === "offer"
-                    ? "New Negotiation Offer"
-                    : liveToast.notif_type === "message"
-                      ? "New Message"
-                      : "Live Update"}
+            <button
+              type="button"
+              onClick={() => {
+                const n = liveToast;
+                setLiveToast(null);
+                if (authToken) void markNotificationRead(authToken, n.id);
+                if (
+                  (n.notif_type === "offer" ||
+                    n.notif_type === "message" ||
+                    n.notif_type === "offer_accepted" ||
+                    n.notif_type === "offer_rejected") &&
+                  n.item_id &&
+                  n.buyer_id
+                ) {
+                  setChatTarget({ itemId: n.item_id, buyerId: n.buyer_id });
+                  setActiveTab("chats");
+                } else if (n.item_id) {
+                  router.push(`/auction/${n.item_id}`);
+                }
+              }}
+              className="flex min-w-0 flex-1 items-center gap-3 text-left"
+            >
+              <span
+                className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                  getNotifMeta(liveToast.notif_type).dotClass
+                }`}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="text-[10.5px] font-bold uppercase tracking-wide text-neutral-500">
+                  {getNotifMeta(liveToast.notif_type).label}
+                </div>
+                <div className="truncate text-[12.5px] font-semibold text-neutral-900">
+                  {liveToast.message}
+                </div>
               </div>
-              <div className="truncate text-[12.5px] font-semibold text-neutral-900">
-                {liveToast.message}
-              </div>
-            </div>
-          </motion.button>
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() => setLiveToast(null)}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-700"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+          </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Notifications Drawer Sheet */}
+      {/* Notifications Sheet (full-width inside the 440px mobile shell) */}
       <AnimatePresence>
         {notifOpen && (
           <motion.div
             initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
+            transition={{ duration: 0.2 }}
             onClick={() => setNotifOpen(false)}
-            className="fixed inset-0 z-50 flex justify-end bg-neutral-900/40"
+            className="fixed inset-0 z-50 bg-neutral-900/35 sm:backdrop-blur-[2px]"
           >
-            <div
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Notifications"
+              initial={prefersReducedMotion ? { x: 0 } : { x: "100%" }}
+              animate={{ x: 0 }}
+              exit={prefersReducedMotion ? { x: 0 } : { x: "100%" }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { duration: 0.26, ease: [0.22, 1, 0.36, 1] }
+              }
               onClick={(e) => e.stopPropagation()}
-              className="flex h-full w-80 max-w-[88vw] flex-col bg-white p-4 shadow-2xl"
+              className="mx-auto flex h-full w-full max-w-[440px] flex-col bg-white shadow-2xl sm:border-x sm:border-neutral-200/70"
             >
-              <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
-                <span className="text-[15px] font-bold text-neutral-900">
-                  Notifications
-                </span>
+              <div className="flex h-14 shrink-0 items-center justify-between border-b border-neutral-100 px-4">
                 <div className="flex items-center gap-2">
-                  {unreadCount > 0 && authToken && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void markAllNotificationsRead(authToken);
-                        setUnreadCount(0);
-                        setNotifications((prev) =>
-                          prev.map((n) => ({ ...n, is_read: true }))
-                        );
-                      }}
-                      className="text-[11px] font-semibold text-[#FF827D]"
-                    >
-                      Mark read
-                    </button>
-                  )}
                   <button
                     type="button"
+                    aria-label="Back"
                     onClick={() => setNotifOpen(false)}
-                    className="text-xs font-semibold text-neutral-500"
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-neutral-700 transition hover:bg-neutral-100 active:scale-95"
                   >
-                    Close
-                  </button>
-                </div>
-              </div>
-
-              <div className="mt-3 flex-1 space-y-2 overflow-y-auto">
-                {notifications.length === 0 ? (
-                  <p className="py-8 text-center text-xs text-neutral-400">
-                    No notifications yet. You&apos;ll see live alerts when someone
-                    views or negotiates on your products.
-                  </p>
-                ) : (
-                  notifications.map((n) => (
-                    <button
-                      key={n.id}
-                      type="button"
-                      onClick={() => {
-                        setNotifOpen(false);
-                        if (!n.is_read && authToken) {
-                          void markNotificationRead(authToken, n.id);
-                          setUnreadCount((c) => Math.max(0, c - 1));
-                          setNotifications((prev) =>
-                            prev.map((x) =>
-                              x.id === n.id ? { ...x, is_read: true } : x
-                            )
-                          );
-                        }
-                        if (
-                          (n.notif_type === "offer" ||
-                            n.notif_type === "message" ||
-                            n.notif_type === "offer_accepted" ||
-                            n.notif_type === "offer_rejected") &&
-                          n.item_id &&
-                          n.buyer_id
-                        ) {
-                          setChatTarget({
-                            itemId: n.item_id,
-                            buyerId: n.buyer_id,
-                          });
-                          setActiveTab("chats");
-                        } else if (n.item_id) {
-                          router.push(`/auction/${n.item_id}`);
-                        }
-                      }}
-                      className={`w-full rounded-2xl border p-3 text-left transition ${
-                        n.is_read
-                          ? "border-neutral-100 bg-neutral-50/70"
-                          : "border-[#FF827D]/40 bg-[#FF827D]/5"
-                      }`}
+                    <svg
+                      width="19"
+                      height="19"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10.5px] font-bold uppercase tracking-wider text-neutral-500">
-                          {n.notif_type === "view"
-                            ? "Viewed"
-                            : n.notif_type === "offer"
-                              ? "Negotiation"
-                              : n.notif_type === "message"
-                                ? "Message"
-                                : "Update"}
-                        </span>
-                        {!n.is_read && (
-                          <span className="h-2 w-2 rounded-full bg-[#FF827D]" />
-                        )}
-                      </div>
-                      <p className="mt-1 text-[12.5px] font-medium leading-snug text-neutral-900">
-                        {n.message}
-                      </p>
-                      <p className="mt-1 text-[10.5px] text-neutral-400">
-                        {new Date(n.created_at).toLocaleTimeString("en-IN", {
-                          hour: "numeric",
-                          minute: "2-digit",
-                        })}
-                      </p>
-                    </button>
-                  ))
+                      <path d="m15 18-6-6 6-6" />
+                    </svg>
+                  </button>
+                  <span className="text-[16px] font-bold tracking-tight text-neutral-900">
+                    Notifications
+                  </span>
+                  {unreadCount > 0 && (
+                    <span className="rounded-full bg-[#FF827D]/15 px-2 py-0.5 text-[11px] font-bold text-[#e55d57]">
+                      {unreadCount} new
+                    </span>
+                  )}
+                </div>
+
+                {unreadCount > 0 && authToken && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void markAllNotificationsRead(authToken);
+                      setUnreadCount(0);
+                      setNotifications((prev) =>
+                        prev.map((n) => ({ ...n, is_read: true }))
+                      );
+                    }}
+                    className="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11.5px] font-semibold text-neutral-700 transition hover:bg-neutral-100 active:scale-95"
+                  >
+                    Mark all read
+                  </button>
                 )}
               </div>
-            </div>
+
+              <div className="flex-1 space-y-2.5 overflow-y-auto px-4 py-4">
+                {notifications.length === 0 ? (
+                  <div className="flex h-full min-h-[260px] flex-col items-center justify-center px-6 text-center">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-400">
+                      <svg
+                        width="22"
+                        height="22"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M12 2.5v1" />
+                        <path d="M6.5 9.2a5.5 5.5 0 0 1 11 0c0 5.3 2.1 7.2 2.5 7.8H4c.4-.6 2.5-2.5 2.5-7.8Z" />
+                        <path d="M10.2 19.5a2 2 0 0 0 3.6 0" />
+                      </svg>
+                    </div>
+                    <p className="mt-3 text-sm font-semibold text-neutral-800">
+                      All caught up
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-neutral-400">
+                      You&apos;ll see live alerts here when someone views,
+                      bids, or negotiates on your items.
+                    </p>
+                  </div>
+                ) : (
+                  notifications.map((n) => {
+                    const meta = getNotifMeta(n.notif_type);
+                    return (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => {
+                          setNotifOpen(false);
+                          if (!n.is_read && authToken) {
+                            void markNotificationRead(authToken, n.id);
+                            setUnreadCount((c) => Math.max(0, c - 1));
+                            setNotifications((prev) =>
+                              prev.map((x) =>
+                                x.id === n.id ? { ...x, is_read: true } : x
+                              )
+                            );
+                          }
+                          if (
+                            (n.notif_type === "offer" ||
+                              n.notif_type === "message" ||
+                              n.notif_type === "offer_accepted" ||
+                              n.notif_type === "offer_rejected") &&
+                            n.item_id &&
+                            n.buyer_id
+                          ) {
+                            setChatTarget({
+                              itemId: n.item_id,
+                              buyerId: n.buyer_id,
+                            });
+                            setActiveTab("chats");
+                          } else if (n.item_id) {
+                            router.push(`/auction/${n.item_id}`);
+                          }
+                        }}
+                        className={`w-full rounded-2xl border p-3.5 text-left transition active:scale-[0.99] ${
+                          n.is_read
+                            ? "border-neutral-200/70 bg-white hover:bg-neutral-50/70"
+                            : "border-[#FF827D]/35 bg-[#FF827D]/[0.05] hover:bg-[#FF827D]/[0.08]"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${meta.pillClass}`}
+                          >
+                            {meta.label}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10.5px] font-medium text-neutral-400">
+                              {new Date(n.created_at).toLocaleTimeString(
+                                "en-IN",
+                                {
+                                  hour: "numeric",
+                                  minute: "2-digit",
+                                }
+                              )}
+                            </span>
+                            {!n.is_read && (
+                              <span
+                                className={`h-2 w-2 rounded-full ${meta.dotClass}`}
+                              />
+                            )}
+                          </div>
+                        </div>
+                        <p className="mt-2 text-[13px] font-medium leading-snug text-neutral-900">
+                          {n.message}
+                        </p>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

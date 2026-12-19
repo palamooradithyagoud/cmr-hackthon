@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     nvidia_api_key: str = ""
     nvidia_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
+    whatsapp_service_url: str = "http://127.0.0.1:3001"
+    whatsapp_bot_number: str = "917330602101"
+    whatsapp_webhook_secret: str = "angadi-whatsapp-dev-secret"
 
     model_config = SettingsConfigDict(env_file=str(ENV_PATH), env_file_encoding="utf-8", extra="ignore")
 

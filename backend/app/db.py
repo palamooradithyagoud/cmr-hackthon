@@ -32,6 +32,34 @@ class AppUser(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     username: Mapped[str] = mapped_column(String(60), nullable=False)
     role: Mapped[str] = mapped_column(String(20), nullable=False)
+    full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    business_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    phone_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class AppOtpChallenge(Base):
+    __tablename__ = "app_otp_challenges"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    phone_e164: Mapped[str] = mapped_column(String(25), nullable=False, index=True)
+    phone_digits: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(20), nullable=False, default="user")
+    full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    business_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    password_hash: Mapped[str] = mapped_column(String(200), nullable=False)
+    otp_code: Mapped[str] = mapped_column(String(12), nullable=False)
+    verify_ref: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    delivery_method: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_sent_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
@@ -226,6 +254,10 @@ def init_db() -> None:
     # Lightweight additive column migration for existing databases
     with engine.begin() as conn:
         for ddl in (
+            "alter table app_users add column full_name varchar(120)",
+            "alter table app_users add column business_code varchar(60)",
+            "alter table app_users add column password_hash varchar(200)",
+            "alter table app_users add column phone_verified boolean not null default false",
             "alter table app_items add column condition varchar(40) not null default 'Good'",
             "alter table app_items add column is_negotiable boolean not null default true",
             "alter table app_announcements add column image_url text",

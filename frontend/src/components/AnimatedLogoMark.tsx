@@ -21,6 +21,8 @@ import {
 export interface AnimatedLogoMarkProps {
   /** Optional additional className on the outer container. */
   className?: string;
+  /** Keep docked lockup vertically centered for the compact Sign In / Sign Up choice screen. */
+  compactCenter?: boolean;
   /** Called with the docked header bottom Y offset (in px) so content below stays aligned. */
   onDockedBottomChange?: (bottomPx: number) => void;
   /** Called once the logo mark + ANGADI finish docking at the top-center. */
@@ -43,12 +45,14 @@ const t = (seconds: number) => Number((seconds / INTRO_DURATION).toFixed(6));
 
 export function AnimatedLogoMark({
   className = "",
+  compactCenter = false,
   onDockedBottomChange,
   onIntroComplete,
 }: AnimatedLogoMarkProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const textMeasureRef = useRef<HTMLSpanElement>(null);
   const completedRef = useRef(false);
+  const [introDone, setIntroDone] = useState(false);
   const [metrics, setMetrics] = useState<StageMetrics>({
     width: 390,
     height: 844,
@@ -131,14 +135,19 @@ export function AnimatedLogoMark({
   const centerTextX = (width - textWidth) / 2 + trailingTrack / 2;
   const centerTextY = centerMarkY + centerMarkH + centerTextGap;
 
-  // Top-center docked lockup: shifted comfortably above the login form
+  // Top-center docked lockup: centered in the viewport for choice mode, shifted higher for forms
   const topMarkW = isMobile ? 84 : 100;
   const topScale = topMarkW / LOGO_WIDTH;
   const topMarkH = LOGO_HEIGHT * topScale;
   const topMarkX = (width - topMarkW) / 2;
-  const topMarkY = isMobile
-    ? Math.max(32, Math.min(84, Math.round((height - 640) / 2)))
-    : Math.max(36, Math.min(96, Math.round((height - 680) / 2)));
+  const formTopMarkY = isMobile
+    ? Math.max(28, Math.min(76, Math.round((height - 640) / 2)))
+    : Math.max(32, Math.min(88, Math.round((height - 680) / 2)));
+  const choiceTopMarkY = Math.max(
+    44,
+    Math.round((height - (isMobile ? 380 : 410)) / 2)
+  );
+  const topMarkY = compactCenter ? choiceTopMarkY : formTopMarkY;
 
   const topTextScale = isMobile ? 20 / 36 : 24 / 46;
   const topTextGap = isMobile ? 12 : 14;
@@ -161,6 +170,7 @@ export function AnimatedLogoMark({
   useEffect(() => {
     if (ready && prefersReducedMotion && !completedRef.current) {
       completedRef.current = true;
+      setIntroDone(true);
       onIntroComplete?.();
     }
   }, [ready, prefersReducedMotion, onIntroComplete]);
@@ -196,7 +206,7 @@ export function AnimatedLogoMark({
                   : { x: centerMarkX, y: centerMarkY, scale: centerScale }
               }
               animate={
-                prefersReducedMotion
+                prefersReducedMotion || introDone
                   ? { x: topMarkX, y: topMarkY, scale: topScale }
                   : {
                       x: [centerMarkX, centerMarkX, topMarkX],
@@ -207,15 +217,18 @@ export function AnimatedLogoMark({
               transition={
                 prefersReducedMotion
                   ? { duration: 0 }
-                  : {
-                      duration: INTRO_DURATION,
-                      times: [0, t(DOCK_START_TIME), t(DOCK_END_TIME)],
-                      ease: ["linear", DOCK_EASE],
-                    }
+                  : introDone
+                    ? { duration: 0.36, ease: DOCK_EASE }
+                    : {
+                        duration: INTRO_DURATION,
+                        times: [0, t(DOCK_START_TIME), t(DOCK_END_TIME)],
+                        ease: ["linear", DOCK_EASE],
+                      }
               }
               onAnimationComplete={() => {
                 if (!completedRef.current) {
                   completedRef.current = true;
+                  setIntroDone(true);
                   onIntroComplete?.();
                 }
               }}
@@ -391,7 +404,7 @@ export function AnimatedLogoMark({
                     }
               }
               animate={
-                prefersReducedMotion
+                prefersReducedMotion || introDone
                   ? {
                       opacity: 1,
                       x: topTextX,
@@ -420,22 +433,24 @@ export function AnimatedLogoMark({
               transition={
                 prefersReducedMotion
                   ? { duration: 0 }
-                  : {
-                      duration: INTRO_DURATION,
-                      times: [
-                        0,
-                        t(BRAND_REVEAL_TIME),
-                        t(BRAND_SETTLED_TIME),
-                        t(DOCK_START_TIME),
-                        t(DOCK_END_TIME),
-                      ],
-                      ease: [
-                        "linear",
-                        [0.22, 1, 0.36, 1],
-                        "linear",
-                        DOCK_EASE,
-                      ],
-                    }
+                  : introDone
+                    ? { duration: 0.36, ease: DOCK_EASE }
+                    : {
+                        duration: INTRO_DURATION,
+                        times: [
+                          0,
+                          t(BRAND_REVEAL_TIME),
+                          t(BRAND_SETTLED_TIME),
+                          t(DOCK_START_TIME),
+                          t(DOCK_END_TIME),
+                        ],
+                        ease: [
+                          "linear",
+                          [0.22, 1, 0.36, 1],
+                          "linear",
+                          DOCK_EASE,
+                        ],
+                      }
               }
             >
               ANGADI

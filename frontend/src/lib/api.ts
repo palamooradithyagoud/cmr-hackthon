@@ -56,12 +56,95 @@ async function parseError(res: Response): Promise<string> {
 
 export async function loginWithUsername(
   username: string,
-  role: UserRole
+  role: UserRole,
+  password?: string
 ): Promise<{ access_token: string; user: AuthUser }> {
   const res = await fetch(`${getApiBaseUrl()}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, role }),
+    body: JSON.stringify(
+      password !== undefined ? { username, role, password } : { username, role }
+    ),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export interface SignupOtpChallenge {
+  challenge_id: string;
+  phone_e164: string;
+  bot_number: string;
+  bot_display: string;
+  delivery_method: "outbound" | "wa_me_fallback";
+  outbound_sent: boolean;
+  wa_me_link: string;
+  verify_ref: string;
+  expires_at: string;
+  resend_cooldown_seconds: number;
+  detail: string;
+}
+
+export async function requestSignupOtp(payload: {
+  full_name: string;
+  mobile_number: string;
+  password: string;
+  role: UserRole;
+  business_code?: string;
+}): Promise<SignupOtpChallenge> {
+  const res = await fetch(`${getApiBaseUrl()}/api/auth/signup/request-otp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function verifySignupOtp(
+  challenge_id: string,
+  otp_code: string
+): Promise<{ access_token: string; user: AuthUser }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/auth/signup/verify-otp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ challenge_id, otp_code }),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function checkSignupOtpStatus(challenge_id: string): Promise<{
+  status: "pending" | "verified" | "consumed" | "expired";
+  access_token?: string | null;
+  user?: AuthUser | null;
+  expires_at: string;
+}> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/auth/signup/status/${encodeURIComponent(challenge_id)}`
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function fetchMe(token: string): Promise<AuthUser> {
+  const res = await fetch(`${getApiBaseUrl()}/api/auth/me`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function updateProfileName(
+  token: string,
+  full_name: string
+): Promise<AuthUser> {
+  const res = await fetch(`${getApiBaseUrl()}/api/auth/profile`, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ full_name }),
   });
   if (!res.ok) throw new Error(await parseError(res));
   return res.json();

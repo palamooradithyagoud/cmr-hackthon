@@ -12,17 +12,73 @@ def _ensure_utc(value: datetime | None) -> datetime | None:
 class LoginRequest(BaseModel):
     username: str = Field(..., min_length=2, max_length=60)
     role: Literal["user", "business"] = "user"
+    password: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class UserOut(BaseModel):
     id: str
     username: str
     role: Literal["user", "business"]
+    full_name: str | None = None
+    phone_verified: bool = False
 
 
 class LoginResponse(BaseModel):
     access_token: str
     user: UserOut
+
+
+class SignupRequestOtpIn(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    mobile_number: str = Field(..., min_length=8, max_length=30)
+    password: str = Field(..., min_length=6, max_length=128)
+    role: Literal["user", "business"] = "user"
+    business_code: str | None = Field(default=None, max_length=60)
+
+
+class SignupRequestOtpOut(BaseModel):
+    challenge_id: str
+    phone_e164: str
+    bot_number: str
+    bot_display: str
+    delivery_method: Literal["outbound", "wa_me_fallback"]
+    outbound_sent: bool
+    wa_me_link: str
+    verify_ref: str
+    expires_at: datetime
+    resend_cooldown_seconds: int = 45
+    detail: str
+
+    @field_validator("expires_at", mode="after")
+    @classmethod
+    def ensure_utc_expiry(cls, v: datetime | None) -> datetime | None:
+        return _ensure_utc(v)
+
+
+class SignupVerifyOtpIn(BaseModel):
+    challenge_id: str = Field(..., min_length=10, max_length=64)
+    otp_code: str = Field(..., min_length=4, max_length=12)
+
+
+class SignupStatusOut(BaseModel):
+    status: Literal["pending", "verified", "consumed", "expired"]
+    access_token: str | None = None
+    user: UserOut | None = None
+    expires_at: datetime
+
+    @field_validator("expires_at", mode="after")
+    @classmethod
+    def ensure_utc_status_expiry(cls, v: datetime | None) -> datetime | None:
+        return _ensure_utc(v)
+
+
+class WhatsAppWebhookIn(BaseModel):
+    sender_digits: str = Field(..., min_length=8, max_length=25)
+    message: str = Field(..., min_length=1, max_length=1000)
+
+
+class ProfileUpdateIn(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
 
 
 class ItemOut(BaseModel):

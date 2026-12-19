@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { motion } from "motion/react";
 import { AnimatedLogoMark } from "@/components/AnimatedLogoMark";
-import { LoginForm } from "@/components/LoginForm";
+import { type AuthMode, LoginForm } from "@/components/LoginForm";
+import { DOCK_EASE } from "@/lib/logoAnimationSpec";
 
 export function AngadiAuthScreen() {
-  const [dockedBottom, setDockedBottom] = useState(194);
+  const [dockedBottom, setDockedBottom] = useState(338);
   const [introComplete, setIntroComplete] = useState(false);
+  const [authMode, setAuthMode] = useState<AuthMode>("choice");
 
   const handleDockedBottomChange = useCallback((bottomPx: number) => {
     setDockedBottom(bottomPx);
@@ -22,22 +25,29 @@ export function AngadiAuthScreen() {
         introComplete ? "overflow-y-auto" : "h-dvh overflow-hidden"
       }`}
     >
-      {/* Animated logo overlay: starts full-screen, assembles, then docks above the login form */}
+      {/* Animated logo overlay: starts full-screen, assembles, then docks above the form */}
       <div className="pointer-events-none absolute inset-0 z-20 h-dvh w-full">
         <AnimatedLogoMark
           className="h-full w-full"
+          compactCenter={authMode === "choice"}
           onDockedBottomChange={handleDockedBottomChange}
           onIntroComplete={handleIntroComplete}
         />
       </div>
 
-      {/* Login form reveals cleanly beneath ANGADI only after the dock animation settles */}
-      <div
+      {/* Login / choice form reveals cleanly beneath ANGADI */}
+      <motion.div
         className="relative z-10 flex min-h-dvh w-full flex-col justify-start"
-        style={{ paddingTop: dockedBottom + 24 }}
+        initial={false}
+        animate={{ paddingTop: dockedBottom + 24 }}
+        transition={
+          introComplete
+            ? { duration: 0.36, ease: DOCK_EASE }
+            : { duration: 0 }
+        }
       >
-        <LoginForm visible={introComplete} />
-      </div>
+        <LoginForm visible={introComplete} onModeChange={setAuthMode} />
+      </motion.div>
     </main>
   );
 }
