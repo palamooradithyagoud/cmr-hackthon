@@ -1,13 +1,25 @@
-node_modules/
-dist/
-build/
+# Environment & secrets
 .env
 .env.local
-*.log
-uploads/
-.DS_Store
-coverage/
+.env.*.local
+backend/.env
+frontend/.env.local
+
+# Python
 .venv/
 __pycache__/
 *.pyc
+*.db
 .pytest_cache/
+backend/uploads/
+uploads/
+
+# Node / Next.js / Vite
+node_modules/
+dist/
+build/
+coverage/
+frontend/.next/
+frontend/out/
+*.log
+.DS_Store
