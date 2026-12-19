@@ -1,7 +1,19 @@
 import type { AuthUser, UserRole } from "@/lib/auth";
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+function getApiBaseUrl(): string {
+  if (typeof window !== "undefined") return "";
+  return process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+}
+
+function normalizeSellItem(item: SellItem): SellItem {
+  if (item.image_url && item.image_url.startsWith("http://127.0.0.1:8000/")) {
+    return {
+      ...item,
+      image_url: item.image_url.replace("http://127.0.0.1:8000", ""),
+    };
+  }
+  return item;
+}
 
 export type ItemStatus = "auction" | "sold" | "direct_sale" | "cancelled";
 
@@ -36,7 +48,7 @@ export async function loginWithUsername(
   username: string,
   role: UserRole
 ): Promise<{ access_token: string; user: AuthUser }> {
-  const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username, role }),
@@ -46,11 +58,12 @@ export async function loginWithUsername(
 }
 
 export async function fetchMyListings(token: string): Promise<SellItem[]> {
-  const res = await fetch(`${API_BASE_URL}/api/items/my-listings`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/items/my-listings`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) throw new Error(await parseError(res));
-  return res.json();
+  const data: SellItem[] = await res.json();
+  return data.map(normalizeSellItem);
 }
 
 export interface BidRecord {
@@ -74,22 +87,23 @@ export interface OfferRecord {
 export async function submitNegotiationOffer(
   token: string,
   itemId: string,
-  amount: number
+  amount: number,
+  message?: string
 ): Promise<OfferRecord> {
-  const res = await fetch(`${API_BASE_URL}/api/items/${itemId}/negotiate`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/items/${itemId}/negotiate`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ amount }),
+    body: JSON.stringify(message ? { amount, message } : { amount }),
   });
   if (!res.ok) throw new Error(await parseError(res));
   return res.json();
 }
 
 export async function fetchItemOffers(itemId: string): Promise<OfferRecord[]> {
-  const res = await fetch(`${API_BASE_URL}/api/items/${itemId}/offers`);
+  const res = await fetch(`${getApiBaseUrl()}/api/items/${itemId}/offers`);
   if (!res.ok) throw new Error(await parseError(res));
   return res.json();
 }
@@ -99,7 +113,7 @@ export async function respondToOffer(
   offerId: string,
   action: "accepted" | "rejected"
 ): Promise<OfferRecord> {
-  const res = await fetch(`${API_BASE_URL}/api/items/offers/${offerId}/respond`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/items/offers/${offerId}/respond`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -124,10 +138,11 @@ export async function fetchActiveAuctions(
   q?: string
 ): Promise<SellItem[]> {
   const res = await fetch(
-    `${API_BASE_URL}/api/items/auctions${buildFilterQuery(category, q)}`
+    `${getApiBaseUrl()}/api/items/auctions${buildFilterQuery(category, q)}`
   );
   if (!res.ok) throw new Error(await parseError(res));
-  return res.json();
+  const data: SellItem[] = await res.json();
+  return data.map(normalizeSellItem);
 }
 
 export async function fetchDirectSaleItems(
@@ -135,18 +150,20 @@ export async function fetchDirectSaleItems(
   q?: string
 ): Promise<SellItem[]> {
   const res = await fetch(
-    `${API_BASE_URL}/api/items/direct-sale${buildFilterQuery(category, q)}`
+    `${getApiBaseUrl()}/api/items/direct-sale${buildFilterQuery(category, q)}`
   );
   if (!res.ok) throw new Error(await parseError(res));
-  return res.json();
+  const data: SellItem[] = await res.json();
+  return data.map(normalizeSellItem);
 }
 
 export async function fetchMyBids(token: string): Promise<SellItem[]> {
-  const res = await fetch(`${API_BASE_URL}/api/items/my-bids`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/items/my-bids`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) throw new Error(await parseError(res));
-  return res.json();
+  const data: SellItem[] = await res.json();
+  return data.map(normalizeSellItem);
 }
 
 export async function placeBid(
@@ -154,7 +171,7 @@ export async function placeBid(
   itemId: string,
   amount: number
 ): Promise<SellItem> {
-  const res = await fetch(`${API_BASE_URL}/api/items/${itemId}/bid`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/items/${itemId}/bid`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -163,23 +180,23 @@ export async function placeBid(
     body: JSON.stringify({ amount }),
   });
   if (!res.ok) throw new Error(await parseError(res));
-  return res.json();
+  return normalizeSellItem(await res.json());
 }
 
 export async function buyDirectSaleItem(
   token: string,
   itemId: string
 ): Promise<SellItem> {
-  const res = await fetch(`${API_BASE_URL}/api/items/${itemId}/buy`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/items/${itemId}/buy`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) throw new Error(await parseError(res));
-  return res.json();
+  return normalizeSellItem(await res.json());
 }
 
 export async function fetchItemBids(itemId: string): Promise<BidRecord[]> {
-  const res = await fetch(`${API_BASE_URL}/api/items/${itemId}/bids`);
+  const res = await fetch(`${getApiBaseUrl()}/api/items/${itemId}/bids`);
   if (!res.ok) throw new Error(await parseError(res));
   return res.json();
 }
@@ -188,13 +205,13 @@ export async function createSellItem(
   token: string,
   formData: FormData
 ): Promise<SellItem> {
-  const res = await fetch(`${API_BASE_URL}/api/items`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/items`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
     body: formData,
   });
   if (!res.ok) throw new Error(await parseError(res));
-  return res.json();
+  return normalizeSellItem(await res.json());
 }
 
 export async function stopAuctionEarly(
@@ -202,7 +219,7 @@ export async function stopAuctionEarly(
   itemId: string,
   zeroBidAction: "direct_sale" | "cancelled" = "direct_sale"
 ): Promise<SellItem> {
-  const res = await fetch(`${API_BASE_URL}/api/items/${itemId}/stop-bid`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/items/${itemId}/stop-bid`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -211,26 +228,26 @@ export async function stopAuctionEarly(
     body: JSON.stringify({ zero_bid_action: zeroBidAction }),
   });
   if (!res.ok) throw new Error(await parseError(res));
-  return res.json();
+  return normalizeSellItem(await res.json());
 }
 
 export async function simulateAuctionExpiry(
   token: string,
   itemId: string
 ): Promise<SellItem> {
-  const res = await fetch(`${API_BASE_URL}/api/items/${itemId}/simulate-expiry`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/items/${itemId}/simulate-expiry`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) throw new Error(await parseError(res));
-  return res.json();
+  return normalizeSellItem(await res.json());
 }
 
 export async function deleteSellItem(
   token: string,
   itemId: string
 ): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/api/items/${itemId}`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/items/${itemId}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -258,7 +275,7 @@ export async function findRepairShops(
   token: string,
   formData: FormData
 ): Promise<RepairSearchResult> {
-  const res = await fetch(`${API_BASE_URL}/api/repair/find-shops`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/repair/find-shops`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
     body: formData,
@@ -442,7 +459,7 @@ export interface AiPulseResponse {
 }
 
 export async function listAiInvestigations(): Promise<AiInvestigation[]> {
-  const res = await fetch(`${API_BASE_URL}/api/ai/investigations`);
+  const res = await fetch(`${getApiBaseUrl()}/api/ai/investigations`);
   if (!res.ok) throw new Error(await parseError(res));
   const data = await res.json();
   return data.investigations ?? [];
@@ -451,7 +468,7 @@ export async function listAiInvestigations(): Promise<AiInvestigation[]> {
 export async function getAiInvestigation(
   invId: string
 ): Promise<AiInvestigation> {
-  const res = await fetch(`${API_BASE_URL}/api/ai/investigations/${invId}`);
+  const res = await fetch(`${getApiBaseUrl()}/api/ai/investigations/${invId}`);
   if (!res.ok) throw new Error(await parseError(res));
   const data = await res.json();
   return data.investigation;
@@ -462,7 +479,7 @@ export async function createAiInvestigation(payload: {
   description?: string;
   media: AiMediaDraft[];
 }): Promise<AiInvestigation> {
-  const res = await fetch(`${API_BASE_URL}/api/ai/investigations`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/ai/investigations`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -477,7 +494,7 @@ export async function clarifyAiInvestigation(
   answers: Array<{ question: string; answer: string }>
 ): Promise<AiInvestigation> {
   const res = await fetch(
-    `${API_BASE_URL}/api/ai/investigations/${invId}/clarify`,
+    `${getApiBaseUrl()}/api/ai/investigations/${invId}/clarify`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -495,7 +512,7 @@ export async function approveAiAction(
   label: string
 ): Promise<AiInvestigation> {
   const res = await fetch(
-    `${API_BASE_URL}/api/ai/investigations/${invId}/approve`,
+    `${getApiBaseUrl()}/api/ai/investigations/${invId}/approve`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -508,7 +525,7 @@ export async function approveAiAction(
 }
 
 export async function fetchAiPulse(): Promise<AiPulseResponse> {
-  const res = await fetch(`${API_BASE_URL}/api/ai/pulse`);
+  const res = await fetch(`${getApiBaseUrl()}/api/ai/pulse`);
   if (!res.ok) throw new Error(await parseError(res));
   return res.json();
 }
@@ -518,7 +535,7 @@ export async function reportAiIssue(payload: {
   description: string;
   issueType?: "DUMPING" | "OVERFLOW" | "HAZARD" | "UNCOLLECTED";
 }): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/api/ai/issues`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/ai/issues`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ issueType: "DUMPING", ...payload }),
@@ -527,8 +544,172 @@ export async function reportAiIssue(payload: {
 }
 
 export async function resolveAiIssue(issueId: string): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/api/ai/issues/${issueId}/resolve`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/ai/issues/${issueId}/resolve`, {
     method: "PATCH",
   });
   if (!res.ok) throw new Error(await parseError(res));
+}
+
+// ==========================================
+// Real-Time Notifications & OLX/WhatsApp Chats
+// ==========================================
+
+export interface AppNotificationRecord {
+  id: string;
+  user_id: string;
+  actor_id: string | null;
+  actor_username: string;
+  item_id: string | null;
+  item_title: string;
+  notif_type: string;
+  message: string;
+  buyer_id: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface NotificationsListResult {
+  unread_count: number;
+  notifications: AppNotificationRecord[];
+}
+
+export interface ChatMessageRecord {
+  id: string;
+  thread_key: string;
+  item_id: string;
+  seller_id: string;
+  buyer_id: string;
+  sender_id: string;
+  sender_username: string;
+  body: string;
+  offer_amount: number | null;
+  offer_id: string | null;
+  offer_status: "pending" | "accepted" | "rejected" | null;
+  created_at: string;
+}
+
+export interface ChatThreadRecord {
+  thread_key: string;
+  item_id: string;
+  item_title: string;
+  item_image_url: string;
+  item_base_price: number;
+  item_status: string;
+  seller_id: string;
+  seller_username: string;
+  buyer_id: string;
+  buyer_username: string;
+  counterparty_username: string;
+  last_message: string;
+  last_offer_amount: number | null;
+  last_offer_status: string | null;
+  updated_at: string;
+}
+
+export interface ChatThreadDetailResult {
+  item: SellItem;
+  seller_username: string;
+  buyer_username: string;
+  messages: ChatMessageRecord[];
+}
+
+export async function recordItemView(
+  itemId: string,
+  token?: string
+): Promise<void> {
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  await fetch(`${getApiBaseUrl()}/api/items/${itemId}/view`, {
+    method: "POST",
+    headers,
+  }).catch(() => {});
+}
+
+export async function fetchNotifications(
+  token: string
+): Promise<NotificationsListResult> {
+  const res = await fetch(`${getApiBaseUrl()}/api/notifications`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function markAllNotificationsRead(token: string): Promise<void> {
+  const res = await fetch(`${getApiBaseUrl()}/api/notifications/read-all`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+}
+
+export async function markNotificationRead(
+  token: string,
+  notifId: string
+): Promise<void> {
+  await fetch(`${getApiBaseUrl()}/api/notifications/${notifId}/read`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  }).catch(() => {});
+}
+
+export function getNotificationStreamUrl(token: string): string {
+  return `${getApiBaseUrl()}/api/notifications/stream?token=${encodeURIComponent(token)}`;
+}
+
+export async function fetchChatThreads(
+  token: string
+): Promise<ChatThreadRecord[]> {
+  const res = await fetch(`${getApiBaseUrl()}/api/chats/threads`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  const data: ChatThreadRecord[] = await res.json();
+  return data.map((t) => ({
+    ...t,
+    item_image_url:
+      t.item_image_url && t.item_image_url.startsWith("http://127.0.0.1:8000/")
+        ? t.item_image_url.replace("http://127.0.0.1:8000", "")
+        : t.item_image_url,
+  }));
+}
+
+export async function fetchChatMessages(
+  token: string,
+  itemId: string,
+  buyerId: string
+): Promise<ChatThreadDetailResult> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/chats/${itemId}/${buyerId}/messages`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+  const data: ChatThreadDetailResult = await res.json();
+  return {
+    ...data,
+    item: normalizeSellItem(data.item),
+  };
+}
+
+export async function sendChatMessage(
+  token: string,
+  itemId: string,
+  buyerId: string,
+  payload: { body: string; offer_amount?: number }
+): Promise<ChatMessageRecord> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/chats/${itemId}/${buyerId}/messages`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
 }

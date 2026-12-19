@@ -14,6 +14,11 @@ import { LOGO_HEIGHT, LOGO_PIECES, LOGO_WIDTH } from "@/lib/logoAnimationSpec";
 import {
   fetchActiveAuctions,
   fetchDirectSaleItems,
+  fetchNotifications,
+  getNotificationStreamUrl,
+  markAllNotificationsRead,
+  markNotificationRead,
+  type AppNotificationRecord,
   type SellItem,
 } from "@/lib/api";
 import { clearSession, getSession, type AuthUser } from "@/lib/auth";
@@ -24,6 +29,7 @@ import {
   type CategoryId,
 } from "@/components/CategoryIcons";
 import { AngadiAiView } from "@/components/AngadiAiView";
+import { AngadiChatsView } from "@/components/AngadiChatsView";
 
 type BottomTab = "home" | "ai" | "chats" | "profile";
 
@@ -60,14 +66,106 @@ export function AngadiHomeSkeleton() {
   const [topicIndex, setTopicIndex] = useState(0);
   const [isScrolled, setIsScrolled] = useState(false);
 
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [notifications, setNotifications] = useState<AppNotificationRecord[]>(
+    []
+  );
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [liveToast, setLiveToast] = useState<AppNotificationRecord | null>(
+    null
+  );
+  const [chatTarget, setChatTarget] = useState<{
+    itemId: string;
+    buyerId: string;
+  } | null>(null);
+  const [chatTick, setChatTick] = useState(0);
+
   useEffect(() => {
     const active = getSession();
     setCurrentUser(active?.user ?? null);
+    setAuthToken(active?.token ?? null);
     if (typeof window !== "undefined") {
-      const tab = new URLSearchParams(window.location.search).get("tab");
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get("tab");
       if (tab === "ai") setActiveTab("ai");
+      if (tab === "chats") {
+        setActiveTab("chats");
+        const item = params.get("item");
+        const buyer = params.get("buyer");
+        if (item && buyer) {
+          setChatTarget({ itemId: item, buyerId: buyer });
+        }
+      }
+      if (tab) {
+        window.history.replaceState(null, "", "/users");
+      }
     }
   }, []);
+
+  // Real-time notifications (SSE stream + periodic sync fallback)
+  useEffect(() => {
+    if (!authToken) return;
+    let cancelled = false;
+    let toastTimer: number | null = null;
+    let lastTopId: string | null = null;
+
+    const syncNotifications = async () => {
+      try {
+        const res = await fetchNotifications(authToken);
+        if (cancelled) return;
+        setNotifications(res.notifications);
+        setUnreadCount(res.unread_count);
+        const latest = res.notifications[0];
+        if (latest && !latest.is_read && lastTopId && latest.id !== lastTopId) {
+          setLiveToast(latest);
+          if (toastTimer) window.clearTimeout(toastTimer);
+          toastTimer = window.setTimeout(() => setLiveToast(null), 4500);
+        }
+        if (latest) lastTopId = latest.id;
+      } catch {
+        // ignore offline polling errors
+      }
+    };
+
+    void syncNotifications();
+    const poll = window.setInterval(() => void syncNotifications(), 4000);
+
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource(getNotificationStreamUrl(authToken));
+      es.addEventListener("notification", (ev) => {
+        try {
+          const incoming = JSON.parse(
+            (ev as MessageEvent<string>).data
+          ) as AppNotificationRecord;
+          lastTopId = incoming.id;
+          setNotifications((prev) => [
+            incoming,
+            ...prev.filter((n) => n.id !== incoming.id),
+          ]);
+          setUnreadCount((c) => c + 1);
+          setLiveToast(incoming);
+          if (toastTimer) window.clearTimeout(toastTimer);
+          toastTimer = window.setTimeout(() => setLiveToast(null), 4500);
+        } catch {
+          // ignore parse errors
+        }
+      });
+      es.addEventListener("chat", () => {
+        setChatTick((t) => t + 1);
+      });
+    } catch {
+      // ignore EventSource errors
+    }
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(poll);
+      if (toastTimer) window.clearTimeout(toastTimer);
+      es?.close();
+    };
+  }, [authToken]);
 
   useEffect(() => {
     let cancelled = false;
@@ -237,13 +335,33 @@ export function AngadiHomeSkeleton() {
         className={`relative z-20 w-full bg-white text-neutral-900 ${
           profileOpen
             ? "h-dvh cursor-pointer overflow-hidden shadow-[0_24px_60px_rgba(10,8,30,0.45)] will-change-transform"
-            : activeTab === "ai"
+            : activeTab === "ai" || activeTab === "chats"
               ? "min-h-dvh overflow-x-clip"
               : "min-h-dvh overflow-x-clip pb-28"
         }`}
       >
         {activeTab === "ai" ? (
-          <AngadiAiView onBack={() => setActiveTab("home")} />
+          <AngadiAiView
+            onBack={() => {
+              if (typeof window !== "undefined" && window.location.search) {
+                window.history.replaceState(null, "", "/users");
+              }
+              setActiveTab("home");
+            }}
+          />
+        ) : activeTab === "chats" ? (
+          <AngadiChatsView
+            initialItemId={chatTarget?.itemId ?? null}
+            initialBuyerId={chatTarget?.buyerId ?? null}
+            realtimeTick={chatTick}
+            onBack={() => {
+              if (typeof window !== "undefined" && window.location.search) {
+                window.history.replaceState(null, "", "/users");
+              }
+              setChatTarget(null);
+              setActiveTab("home");
+            }}
+          />
         ) : (
         <>
         {/* Sticky frosted navbar pinned across the entire page scroll */}
@@ -278,10 +396,11 @@ export function AngadiHomeSkeleton() {
             </span>
           </div>
 
-          {/* Notification bell + badge */}
+          {/* Notification bell + live unread badge */}
           <button
             type="button"
             aria-label="Notifications"
+            onClick={() => setNotifOpen(true)}
             className="relative flex h-9 w-9 items-center justify-center rounded-full text-neutral-800 transition hover:bg-neutral-100/80 active:scale-95"
           >
             <svg
@@ -299,9 +418,11 @@ export function AngadiHomeSkeleton() {
               <path d="M6.5 9.2a5.5 5.5 0 0 1 11 0c0 5.3 2.1 7.2 2.5 7.8H4c.4-.6 2.5-2.5 2.5-7.8Z" />
               <path d="M10.2 19.5a2 2 0 0 0 3.6 0" />
             </svg>
-            <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-neutral-900 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">
-              1
-            </span>
+            {unreadCount > 0 && (
+              <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF827D] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">
+                {unreadCount > 9 ? "9+" : unreadCount}
+              </span>
+            )}
           </button>
         </header>
 
@@ -619,13 +740,10 @@ export function AngadiHomeSkeleton() {
                       </div>
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="text-neutral-400">
-                          {item.category} · {item.bid_count}{" "}
-                          {item.bid_count === 1 ? "bid" : "bids"}
+                          {item.category} · Negotiable
                         </span>
                         <span className="font-bold text-neutral-900">
-                          {formatInr(
-                            item.current_highest_bid ?? item.base_price
-                          )}
+                          {formatInr(item.base_price)}
                         </span>
                       </div>
                     </div>
@@ -855,7 +973,7 @@ export function AngadiHomeSkeleton() {
         <nav
           aria-label="Bottom navigation"
           className={`absolute bottom-[max(14px,env(safe-area-inset-bottom))] left-1/2 grid w-[calc(100%-32px)] max-w-[408px] -translate-x-1/2 grid-cols-5 items-center rounded-[26px] border border-neutral-200/80 bg-white/95 px-2.5 py-2 shadow-[0_8px_28px_rgba(15,23,42,0.08)] backdrop-blur-xl ${
-            profileOpen || activeTab === "ai"
+            profileOpen || activeTab === "ai" || activeTab === "chats"
               ? "pointer-events-none hidden"
               : "pointer-events-auto"
           }`}
@@ -956,15 +1074,23 @@ export function AngadiHomeSkeleton() {
             type="button"
             onClick={() => {
               setActiveTab("chats");
+              setChatTarget(null);
               setProfileOpen(false);
               setCreateMenuOpen(false);
             }}
-            className={`flex flex-col items-center justify-center gap-1 py-0.5 text-[10.5px] font-medium transition ${
+            className={`relative flex flex-col items-center justify-center gap-1 py-0.5 text-[10.5px] font-medium transition ${
               activeTab === "chats" && !profileOpen
                 ? "text-neutral-900"
                 : "text-neutral-400"
             }`}
           >
+            {notifications.some(
+              (n) =>
+                !n.is_read &&
+                (n.notif_type === "offer" || n.notif_type === "message")
+            ) && (
+              <span className="absolute right-3 top-0.5 h-2 w-2 rounded-full bg-[#FF827D]" />
+            )}
             <svg
               width="19"
               height="19"
@@ -1017,6 +1143,174 @@ export function AngadiHomeSkeleton() {
           </button>
         </nav>
       </motion.div>
+
+      {/* Real-time Toast Alert (product view / new offer / chat) */}
+      <AnimatePresence>
+        {liveToast && (
+          <motion.button
+            type="button"
+            initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -18 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -16 }}
+            onClick={() => {
+              const n = liveToast;
+              setLiveToast(null);
+              if (authToken) void markNotificationRead(authToken, n.id);
+              if (
+                (n.notif_type === "offer" ||
+                  n.notif_type === "message" ||
+                  n.notif_type === "offer_accepted" ||
+                  n.notif_type === "offer_rejected") &&
+                n.item_id &&
+                n.buyer_id
+              ) {
+                setChatTarget({ itemId: n.item_id, buyerId: n.buyer_id });
+                setActiveTab("chats");
+              } else if (n.item_id) {
+                router.push(`/auction/${n.item_id}`);
+              }
+            }}
+            className="fixed left-1/2 top-4 z-50 flex w-[calc(100%-32px)] max-w-[408px] -translate-x-1/2 items-center gap-3 rounded-2xl border border-neutral-200/90 bg-white/95 px-3.5 py-2.5 text-left shadow-[0_12px_32px_rgba(15,23,42,0.14)] backdrop-blur-xl"
+          >
+            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500" />
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-neutral-500">
+                {liveToast.notif_type === "view"
+                  ? "Product Viewed"
+                  : liveToast.notif_type === "offer"
+                    ? "New Negotiation Offer"
+                    : liveToast.notif_type === "message"
+                      ? "New Message"
+                      : "Live Update"}
+              </div>
+              <div className="truncate text-[12.5px] font-semibold text-neutral-900">
+                {liveToast.message}
+              </div>
+            </div>
+          </motion.button>
+        )}
+      </AnimatePresence>
+
+      {/* Notifications Drawer Sheet */}
+      <AnimatePresence>
+        {notifOpen && (
+          <motion.div
+            initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
+            onClick={() => setNotifOpen(false)}
+            className="fixed inset-0 z-50 flex justify-end bg-neutral-900/40"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex h-full w-80 max-w-[88vw] flex-col bg-white p-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
+                <span className="text-[15px] font-bold text-neutral-900">
+                  Notifications
+                </span>
+                <div className="flex items-center gap-2">
+                  {unreadCount > 0 && authToken && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void markAllNotificationsRead(authToken);
+                        setUnreadCount(0);
+                        setNotifications((prev) =>
+                          prev.map((n) => ({ ...n, is_read: true }))
+                        );
+                      }}
+                      className="text-[11px] font-semibold text-[#FF827D]"
+                    >
+                      Mark read
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setNotifOpen(false)}
+                    className="text-xs font-semibold text-neutral-500"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 flex-1 space-y-2 overflow-y-auto">
+                {notifications.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-neutral-400">
+                    No notifications yet. You&apos;ll see live alerts when someone
+                    views or negotiates on your products.
+                  </p>
+                ) : (
+                  notifications.map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => {
+                        setNotifOpen(false);
+                        if (!n.is_read && authToken) {
+                          void markNotificationRead(authToken, n.id);
+                          setUnreadCount((c) => Math.max(0, c - 1));
+                          setNotifications((prev) =>
+                            prev.map((x) =>
+                              x.id === n.id ? { ...x, is_read: true } : x
+                            )
+                          );
+                        }
+                        if (
+                          (n.notif_type === "offer" ||
+                            n.notif_type === "message" ||
+                            n.notif_type === "offer_accepted" ||
+                            n.notif_type === "offer_rejected") &&
+                          n.item_id &&
+                          n.buyer_id
+                        ) {
+                          setChatTarget({
+                            itemId: n.item_id,
+                            buyerId: n.buyer_id,
+                          });
+                          setActiveTab("chats");
+                        } else if (n.item_id) {
+                          router.push(`/auction/${n.item_id}`);
+                        }
+                      }}
+                      className={`w-full rounded-2xl border p-3 text-left transition ${
+                        n.is_read
+                          ? "border-neutral-100 bg-neutral-50/70"
+                          : "border-[#FF827D]/40 bg-[#FF827D]/5"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10.5px] font-bold uppercase tracking-wider text-neutral-500">
+                          {n.notif_type === "view"
+                            ? "Viewed"
+                            : n.notif_type === "offer"
+                              ? "Negotiation"
+                              : n.notif_type === "message"
+                                ? "Message"
+                                : "Update"}
+                        </span>
+                        {!n.is_read && (
+                          <span className="h-2 w-2 rounded-full bg-[#FF827D]" />
+                        )}
+                      </div>
+                      <p className="mt-1 text-[12.5px] font-medium leading-snug text-neutral-900">
+                        {n.message}
+                      </p>
+                      <p className="mt-1 text-[10.5px] text-neutral-400">
+                        {new Date(n.created_at).toLocaleTimeString("en-IN", {
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </p>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

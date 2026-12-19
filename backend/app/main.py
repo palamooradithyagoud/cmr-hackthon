@@ -12,6 +12,7 @@ from app.config import settings
 from app.db import AppUser, get_db, init_db
 from app.routers.ai import router as ai_router
 from app.routers.items import router as items_router
+from app.routers.notifications import router as notifications_router
 from app.routers.repair import router as repair_router
 from app.schemas import LoginRequest, LoginResponse, UserOut
 
@@ -43,6 +44,7 @@ app.mount("/uploads", StaticFiles(directory=str(UPLOAD_ROOT)), name="uploads")
 app.include_router(items_router)
 app.include_router(repair_router)
 app.include_router(ai_router)
+app.include_router(notifications_router)
 
 
 @app.get("/health")

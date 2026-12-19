@@ -7,9 +7,10 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.auth import CurrentUser, get_current_user
+from app.auth import CurrentUser, get_current_user, get_optional_user
 from app.config import settings
-from app.db import AppBid, AppItem, AppOffer, get_db
+from app.db import AppBid, AppChatMessage, AppItem, AppNotification, AppOffer, get_db
+from app.services.realtime import push_chat_message, push_notification
 from app.schemas import (
     BidOut,
     ItemOut,
@@ -248,13 +249,85 @@ def place_bid(
     item.current_highest_bid = amount
     item.highest_bidder_id = user.id
     item.bid_count += 1
-    db.commit()
-    db.refresh(item)
+    db.flush()
 
+    push_notification(
+        db,
+        user_id=item.seller_id,
+        actor_id=user.id,
+        actor_username=user.username,
+        item_id=item.id,
+        item_title=item.title,
+        notif_type="bid",
+        message=f"{user.username} placed a bid of ₹{amount:,.0f} on \"{item.title}\"",
+    )
     if previous_bidder_id and previous_bidder_id != user.id:
+        push_notification(
+            db,
+            user_id=previous_bidder_id,
+            actor_id=user.id,
+            actor_username=user.username,
+            item_id=item.id,
+            item_title=item.title,
+            notif_type="bid",
+            message=f"You were outbid on \"{item.title}\" — new highest bid ₹{amount:,.0f}",
+        )
         _notify_outbid_whatsapp_stub(previous_bidder_id, item.title, amount)
 
+    db.commit()
+    db.refresh(item)
     return item
+
+
+@router.post("/{item_id}/view")
+def record_item_view(
+    item_id: str,
+    user: CurrentUser | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """Notify the seller in real time when someone views their product."""
+    item = db.get(AppItem, item_id)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+
+    if user and user.id == item.seller_id:
+        return {"recorded": False, "reason": "owner"}
+
+    actor_id = user.id if user else None
+    actor_name = user.username if user else "A visitor"
+
+    recent = db.scalar(
+        select(AppNotification)
+        .where(
+            AppNotification.user_id == item.seller_id,
+            AppNotification.item_id == item.id,
+            AppNotification.notif_type == "view",
+            AppNotification.actor_username == actor_name,
+        )
+        .order_by(AppNotification.created_at.desc())
+        .limit(1)
+    )
+    if recent and recent.created_at:
+        created = (
+            recent.created_at.replace(tzinfo=timezone.utc)
+            if recent.created_at.tzinfo is None
+            else recent.created_at
+        )
+        if (datetime.now(timezone.utc) - created).total_seconds() < 45:
+            return {"recorded": False, "reason": "deduplicated"}
+
+    push_notification(
+        db,
+        user_id=item.seller_id,
+        actor_id=actor_id,
+        actor_username=actor_name,
+        item_id=item.id,
+        item_title=item.title,
+        notif_type="view",
+        message=f"{actor_name} viewed your product \"{item.title}\"",
+    )
+    db.commit()
+    return {"recorded": True, "viewer": actor_name}
 
 
 @router.post("/{item_id}/buy", response_model=ItemOut)
@@ -341,6 +414,40 @@ def submit_negotiation_offer(
         status="pending",
     )
     db.add(offer)
+    db.flush()
+
+    custom_msg = (body.message or "").strip()
+    chat_body = custom_msg or f"Offered ₹{offer.amount:,.0f} for \"{item.title}\""
+    notif_msg = (
+        f"{user.username}: {custom_msg}"
+        if custom_msg
+        else f"{user.username} offered ₹{offer.amount:,.0f} on \"{item.title}\""
+    )
+
+    push_chat_message(
+        db,
+        item_id=item.id,
+        seller_id=item.seller_id,
+        buyer_id=user.id,
+        sender_id=user.id,
+        sender_username=user.username,
+        body=chat_body,
+        offer_amount=offer.amount,
+        offer_id=offer.id,
+        offer_status="pending",
+    )
+    push_notification(
+        db,
+        user_id=item.seller_id,
+        actor_id=user.id,
+        actor_username=user.username,
+        item_id=item.id,
+        item_title=item.title,
+        notif_type="offer",
+        message=notif_msg,
+        buyer_id=user.id,
+    )
+
     db.commit()
     db.refresh(offer)
     return offer
@@ -387,6 +494,35 @@ def respond_to_offer(
         item.highest_bidder_id = offer.buyer_id
         item.current_highest_bid = offer.amount
         item.sold_at = datetime.now(timezone.utc)
+
+    # Update matching offer chat card status & notify buyer in chat + notifications
+    linked_msgs = db.scalars(
+        select(AppChatMessage).where(AppChatMessage.offer_id == offer.id)
+    ).all()
+    for m in linked_msgs:
+        m.offer_status = body.action
+
+    status_verb = "Accepted" if body.action == "accepted" else "Declined"
+    push_chat_message(
+        db,
+        item_id=item.id,
+        seller_id=item.seller_id,
+        buyer_id=offer.buyer_id,
+        sender_id=user.id,
+        sender_username=user.username,
+        body=f"{status_verb} offer of ₹{offer.amount:,.0f} for \"{item.title}\"",
+    )
+    push_notification(
+        db,
+        user_id=offer.buyer_id,
+        actor_id=user.id,
+        actor_username=user.username,
+        item_id=item.id,
+        item_title=item.title,
+        notif_type=f"offer_{body.action}",
+        message=f"Seller {status_verb.lower()} your ₹{offer.amount:,.0f} offer on \"{item.title}\"",
+        buyer_id=offer.buyer_id,
+    )
 
     db.commit()
     db.refresh(offer)

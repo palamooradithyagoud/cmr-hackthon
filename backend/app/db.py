@@ -3,6 +3,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -96,6 +97,49 @@ class AppOffer(Base):
     buyer_username: Mapped[str] = mapped_column(String(60), nullable=False)
     amount: Mapped[float] = mapped_column(Float, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class AppNotification(Base):
+    __tablename__ = "app_notifications"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("app_users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    actor_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    actor_username: Mapped[str] = mapped_column(String(80), nullable=False, default="Someone")
+    item_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("app_items.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    item_title: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    notif_type: Mapped[str] = mapped_column(String(30), nullable=False, default="view")
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    buyer_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class AppChatMessage(Base):
+    __tablename__ = "app_chat_messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    thread_key: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    item_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("app_items.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    seller_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    buyer_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    sender_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    sender_username: Mapped[str] = mapped_column(String(80), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    offer_amount: Mapped[float | None] = mapped_column(Float, nullable=True)
+    offer_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    offer_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

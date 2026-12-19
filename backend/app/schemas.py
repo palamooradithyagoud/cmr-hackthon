@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import Literal
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 def _ensure_utc(value: datetime | None) -> datetime | None:
@@ -26,6 +26,7 @@ class LoginResponse(BaseModel):
 
 
 class ItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: str
     seller_id: str
     title: str
@@ -72,6 +73,7 @@ class BidOut(BaseModel):
 
 class NegotiateRequest(BaseModel):
     amount: float = Field(..., gt=0)
+    message: str | None = Field(default=None, max_length=500)
 
 
 class OfferRespondRequest(BaseModel):
@@ -112,3 +114,84 @@ class RepairSearchResponse(BaseModel):
     search_radius_km: int
     location_label: str
     shops: list[RepairShopOut]
+
+
+class NotificationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    user_id: str
+    actor_id: str | None = None
+    actor_username: str
+    item_id: str | None = None
+    item_title: str
+    notif_type: str
+    message: str
+    buyer_id: str | None = None
+    is_read: bool
+    created_at: datetime
+
+    @field_validator("created_at", mode="after")
+    @classmethod
+    def ensure_utc_notif_date(cls, v: datetime | None) -> datetime | None:
+        return _ensure_utc(v)
+
+
+class NotificationsListResponse(BaseModel):
+    unread_count: int
+    notifications: list[NotificationOut]
+
+
+class ChatMessageCreateRequest(BaseModel):
+    body: str = Field(default="", max_length=1000)
+    offer_amount: float | None = Field(default=None, gt=0)
+
+
+class ChatMessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    thread_key: str
+    item_id: str
+    seller_id: str
+    buyer_id: str
+    sender_id: str
+    sender_username: str
+    body: str
+    offer_amount: float | None = None
+    offer_id: str | None = None
+    offer_status: str | None = None
+    created_at: datetime
+
+    @field_validator("created_at", mode="after")
+    @classmethod
+    def ensure_utc_chat_date(cls, v: datetime | None) -> datetime | None:
+        return _ensure_utc(v)
+
+
+class ChatThreadOut(BaseModel):
+    thread_key: str
+    item_id: str
+    item_title: str
+    item_image_url: str
+    item_base_price: float
+    item_status: str
+    seller_id: str
+    seller_username: str
+    buyer_id: str
+    buyer_username: str
+    counterparty_username: str
+    last_message: str
+    last_offer_amount: float | None = None
+    last_offer_status: str | None = None
+    updated_at: datetime
+
+    @field_validator("updated_at", mode="after")
+    @classmethod
+    def ensure_utc_thread_date(cls, v: datetime | None) -> datetime | None:
+        return _ensure_utc(v)
+
+
+class ChatThreadDetailResponse(BaseModel):
+    item: ItemOut
+    seller_username: str
+    buyer_username: str
+    messages: list[ChatMessageOut]
