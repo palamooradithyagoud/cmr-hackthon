@@ -1,0 +1,117 @@
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from sqlalchemy import (
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    create_engine,
+    text,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+
+from app.config import settings
+
+SQLITE_PATH = Path(__file__).resolve().parents[1] / "looplocal.db"
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class AppUser(Base):
+    __tablename__ = "app_users"
+    __table_args__ = (UniqueConstraint("username", "role", name="uq_app_users_username_role"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    username: Mapped[str] = mapped_column(String(60), nullable=False)
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class AppItem(Base):
+    __tablename__ = "app_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    seller_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("app_users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(String(60), nullable=False, default="General")
+    image_url: Mapped[str] = mapped_column(Text, nullable=False)
+    base_price: Mapped[float] = mapped_column(Float, nullable=False)
+    current_highest_bid: Mapped[float | None] = mapped_column(Float, nullable=True)
+    highest_bidder_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("app_users.id", ondelete="SET NULL"), nullable=True
+    )
+    bid_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="auction", index=True)
+    auction_ends_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc) + timedelta(hours=24),
+    )
+    sold_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class AppBid(Base):
+    __tablename__ = "app_bids"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    item_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("app_items.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    bidder_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("app_users.id", ondelete="CASCADE"), nullable=False
+    )
+    amount: Mapped[float] = mapped_column(Float, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
+def _build_engine():
+    db_url = (settings.database_url or "").strip()
+    if db_url.startswith("postgresql://"):
+        pg_url = db_url.replace("postgresql://", "postgresql+psycopg://", 1)
+        try:
+            pg_engine = create_engine(pg_url, connect_args={"connect_timeout": 5}, pool_pre_ping=True)
+            with pg_engine.connect() as conn:
+                conn.execute(text("select 1"))
+            print("[db] Connected to PostgreSQL (Supabase)")
+            return pg_engine
+        except Exception as exc:
+            print(f"[db] PostgreSQL unreachable ({exc}); falling back to local SQLite at {SQLITE_PATH}")
+
+    sqlite_engine = create_engine(
+        f"sqlite:///{SQLITE_PATH}", connect_args={"check_same_thread": False}
+    )
+    print(f"[db] Using local SQLite at {SQLITE_PATH}")
+    return sqlite_engine
+
+
+engine = _build_engine()
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+
+def init_db() -> None:
+    Base.metadata.create_all(bind=engine)
+
+
+def get_db():
+    db: Session = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
