@@ -316,8 +316,59 @@ export function AngadiAiView({ onBack }: AngadiAiViewProps) {
           </div>
         )}
 
+        {/* Conversational / Irrelevant Image or Text Reply */}
+        {active && !sending && active.state === "CONVERSATION" && (
+          <div className="space-y-3">
+            <section className="rounded-3xl border border-neutral-200/80 bg-white p-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+              <div className="flex items-center gap-2">
+                <span className="inline-block rounded-full bg-neutral-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-neutral-600">
+                  {active.inputType === "IRRELEVANT_IMAGE"
+                    ? "Image Notice"
+                    : active.inputType === "FAREWELL"
+                      ? "Goodbye"
+                      : "ANGADI AI"}
+                </span>
+              </div>
+              <p className="mt-2.5 text-[13.5px] leading-relaxed text-neutral-800">
+                {active.friendlyReply || facts?.summary}
+              </p>
+
+              {(active.item?.mediaUrls ?? []).length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {(active.item.mediaUrls ?? []).map((src, idx) => (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      key={idx}
+                      src={src}
+                      alt="Uploaded preview"
+                      className="h-16 w-16 rounded-xl border border-neutral-200 object-cover opacity-75"
+                    />
+                  ))}
+                </div>
+              )}
+
+              <div className="mt-3.5 flex flex-wrap gap-1.5">
+                {[
+                  "Broken ceiling fan",
+                  "Old Redmi phone",
+                  "10kg copper wire",
+                ].map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    onClick={() => void runInvestigation(sample)}
+                    className="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[11px] font-medium text-neutral-700 transition hover:bg-neutral-100 active:scale-95"
+                  >
+                    {sample}
+                  </button>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
+
         {/* Investigation Result View */}
-        {active && !sending && (
+        {active && !sending && active.state !== "CONVERSATION" && (
           <div className="space-y-3.5">
             {/* 1. Primary Diagnosis Card */}
             <section className="rounded-3xl border border-neutral-200/80 bg-white p-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">

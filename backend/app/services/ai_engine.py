@@ -193,10 +193,15 @@ SEED_STAKEHOLDERS: List[dict] = [
     },
 ]
 
-SYSTEM_PROMPT = """You are Chitti, ANGADI's Multimodal Resource Intelligence Agent.
-Analyze the provided image(s), voice transcript, and/or text description of physical item(s) or materials.
+SYSTEM_PROMPT = """You are Chitti, ANGADI's Multimodal Resource Intelligence Agent for circular reuse, repair, resale, and scrap recycling.
+Analyze the provided image(s), voice transcript, and/or text description.
 
-MANDATORY SAFETY & TRUST RULES:
+FIRST CHECK RELEVANCE (CRITICAL):
+- If the user sent a greeting ("hi", "hello", "hey"), farewell ("bye", "goodbye"), thank-you, small talk, random/gibberish text, OR an image that does NOT clearly depict a physical product, appliance, phone, furniture, recyclable scrap, or repairable material (e.g. a selfie/portrait, meme, chat screenshot, random scenery/sky, blank wall, food, animal, blurry unrecognizable photo):
+  Set "isMarketplaceItem": false, choose "inputType" from ("GREETING", "FAREWELL", "IRRELEVANT_TEXT", "IRRELEVANT_IMAGE"), and write a short helpful "friendlyReply" explaining politely that ANGADI AI inspects physical items or scrap materials to help sell, auction, repair, or recycle them. Do NOT invent fake objects, fake defects, or fake categories.
+- Otherwise, set "isMarketplaceItem": true and "inputType": "ITEM".
+
+MANDATORY SAFETY & TRUST RULES (for physical items):
 1. NEVER claim that a photograph proves hidden internal damage. Put unverified internal possibilities under "assumptionsAndEstimates".
 2. Clearly separate "detectedFacts" (directly visible or explicitly stated) from "assumptionsAndEstimates".
 3. Flag any hazards from: NONE, LITHIUM_BATTERY, ELECTRICAL, CHEMICAL, SHARP_GLASS_OR_METAL, PRESSURIZED, E_WASTE.
@@ -204,6 +209,9 @@ MANDATORY SAFETY & TRUST RULES:
 
 Return ONLY valid JSON:
 {
+  "isMarketplaceItem": true,
+  "inputType": "ITEM" | "GREETING" | "FAREWELL" | "IRRELEVANT_TEXT" | "IRRELEVANT_IMAGE",
+  "friendlyReply": "string or null",
   "summary": "string",
   "objects": [
     {
@@ -263,6 +271,9 @@ class DetectedObject(BaseModel):
 
 
 class MultimodalAnalysis(BaseModel):
+    isMarketplaceItem: bool = True
+    inputType: str = "ITEM"
+    friendlyReply: Optional[str] = None
     summary: str
     objects: List[DetectedObject]
     primaryMaterials: List[str]
@@ -361,6 +372,18 @@ def _clamp_conf(val: object, fallback: float = 0.78) -> float:
 
 def _normalize_analysis(raw_text: str) -> MultimodalAnalysis:
     raw = _extract_json_object(raw_text)
+    is_item_val = raw.get("isMarketplaceItem")
+    is_item = True if is_item_val is None else bool(is_item_val)
+    input_type = str(raw.get("inputType") or ("ITEM" if is_item else "IRRELEVANT_TEXT")).upper()
+    if input_type not in ("ITEM", "GREETING", "FAREWELL", "IRRELEVANT_TEXT", "IRRELEVANT_IMAGE"):
+        input_type = "ITEM" if is_item else "IRRELEVANT_TEXT"
+    if input_type != "ITEM":
+        is_item = False
+    raw["isMarketplaceItem"] = is_item
+    raw["inputType"] = input_type
+    if raw.get("friendlyReply") == "":
+        raw["friendlyReply"] = None
+
     if isinstance(raw.get("objects"), list):
         norm_objs = []
         for obj in raw["objects"]:
@@ -378,10 +401,18 @@ def _normalize_analysis(raw_text: str) -> MultimodalAnalysis:
         raw["objects"] = norm_objs or [
             {"name": "Resource Item", "category": "Electronics", "estimatedQuantity": 1, "materials": ["Mixed Material"], "visibleDamage": [], "confidence": 0.75}
         ]
+    else:
+        raw["objects"] = [
+            {"name": "General Query", "category": "Electronics", "estimatedQuantity": 1, "materials": ["None"], "visibleDamage": [], "confidence": 0.9}
+        ]
+    if not raw.get("summary"):
+        raw["summary"] = str(raw.get("friendlyReply") or "Unable to identify an item from this input.")
+    if not raw.get("conditionRationale"):
+        raw["conditionRationale"] = raw["summary"]
     if not raw.get("primaryMaterials"):
-        raw["primaryMaterials"] = ["Mixed Material"]
-    cond = str(raw.get("conditionGrade") or "FAIR").upper()
-    raw["conditionGrade"] = cond if cond in CONDITION_GRADES else "FAIR"
+        raw["primaryMaterials"] = ["Mixed Material"] if is_item else ["None"]
+    cond = str(raw.get("conditionGrade") or ("FAIR" if is_item else "UNKNOWN")).upper()
+    raw["conditionGrade"] = cond if cond in CONDITION_GRADES else ("FAIR" if is_item else "UNKNOWN")
     if not raw.get("detectedFacts"):
         raw["detectedFacts"] = [str(raw.get("summary") or "Submitted for circular assessment")]
     if not isinstance(raw.get("assumptionsAndEstimates"), list):
@@ -391,9 +422,105 @@ def _normalize_analysis(raw_text: str) -> MultimodalAnalysis:
     if raw.get("safetyNotice") == "":
         raw["safetyNotice"] = None
     if isinstance(raw.get("clarifyingQuestions"), list):
-        raw["clarifyingQuestions"] = raw["clarifyingQuestions"][:4]
+        raw["clarifyingQuestions"] = [] if not is_item else raw["clarifyingQuestions"][:4]
     raw["overallConfidence"] = _clamp_conf(raw.get("overallConfidence"), 0.8)
     return MultimodalAnalysis.model_validate(raw)
+
+
+_GREETING_RE = re.compile(
+    r"^(?:hi+|hlo+|helo+|hello+|hey+|hai+|hii+|yo+|sup+|namaste|hola|good\s*(?:morning|afternoon|evening|day)|how\s+are\s+you|what'?s\s+up|hru)[!.,?\s]*$",
+    re.IGNORECASE,
+)
+_FAREWELL_RE = re.compile(
+    r"^(?:bye+|byee+|good\s*bye|see\s*(?:ya|you)|cya|good\s*night|gn|tc|take\s*care|tata|ok\s*bye)[!.,?\s]*$",
+    re.IGNORECASE,
+)
+_THANKS_RE = re.compile(
+    r"^(?:thanks?|thank\s*you|thx|tq|ty|ok+|okay+|cool+|nice+|great|fine|done|np)[!.,?\s]*$",
+    re.IGNORECASE,
+)
+_ITEM_HINT_KEYWORDS = (
+    "phone", "iphone", "android", "mobile", "screen", "laptop", "pc", "computer", "tablet",
+    "fan", "motor", "mixer", "fridge", "ac", "washing", "tv", "monitor", "battery", "drill",
+    "ups", "charger", "cable", "wire", "copper", "brass", "iron", "steel", "scrap", "metal",
+    "aluminum", "aluminium", "cardboard", "box", "paper", "book", "newspaper", "carton",
+    "chair", "table", "desk", "sofa", "wood", "teak", "shelf", "cabinet", "furniture",
+    "plastic", "hdpe", "pet", "bottle", "crate", "drum", "broken", "crack", "repair",
+    "fix", "sell", "auction", "recycle", "reuse", "scrap", "waste", "appliance", "device",
+    "bag", "shoe", "cycle", "bike", "tyre", "glass", "ewaste", "e-waste", "kg", "gram",
+)
+
+
+def _non_item_analysis(input_type: str, reply: str, summary: str) -> MultimodalAnalysis:
+    return MultimodalAnalysis(
+        isMarketplaceItem=False,
+        inputType=input_type,
+        friendlyReply=reply,
+        summary=summary,
+        objects=[
+            DetectedObject(
+                name="Conversational Input",
+                category="Electronics",
+                estimatedQuantity=1,
+                materials=["None"],
+                visibleDamage=[],
+                confidence=0.95,
+            )
+        ],
+        primaryMaterials=["None"],
+        conditionGrade="UNKNOWN",
+        conditionRationale=reply,
+        detectedFacts=[],
+        assumptionsAndEstimates=[],
+        hazardFlags=["NONE"],
+        safetyNotice=None,
+        clarifyingQuestions=[],
+        overallConfidence=0.95,
+    )
+
+
+def _classify_non_item_text(text: str) -> Optional[MultimodalAnalysis]:
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return None
+    if _GREETING_RE.match(cleaned):
+        return _non_item_analysis(
+            "GREETING",
+            "Hi! I'm ANGADI AI. Upload a photo, record a voice note, or describe any item or scrap material (like an old phone, ceiling fan, chair, plastic, or metal scrap) to get repair, resale, and recycling options.",
+            "Greeting received.",
+        )
+    if _FAREWELL_RE.match(cleaned):
+        return _non_item_analysis(
+            "FAREWELL",
+            "Bye! Whenever you want to check an item's value, repair feasibility, or sell it on ANGADI, just come back and share a photo or description.",
+            "Farewell received.",
+        )
+    if _THANKS_RE.match(cleaned):
+        return _non_item_analysis(
+            "GREETING",
+            "You're welcome! Send a photo or describe another item anytime if you'd like to sell, auction, repair, or recycle it.",
+            "Acknowledgment received.",
+        )
+
+    lower = cleaned.lower()
+    if any(kw in lower for kw in _ITEM_HINT_KEYWORDS):
+        return None
+
+    # Catch obvious random gibberish / non-item single tokens (no spaces, repeated chars, pure numbers, test strings)
+    alpha_only = re.sub(r"[^a-z]", "", lower)
+    if (
+        len(cleaned) <= 2
+        or re.fullmatch(r"[\d\W_]+", cleaned)
+        or lower in {"test", "testing", "asdf", "qwerty", "abc", "xyz", "aaa", "lol", "hmm", "idk", "none", "random"}
+        or (len(alpha_only) >= 3 and len(set(alpha_only)) <= 1)
+    ):
+        return _non_item_analysis(
+            "IRRELEVANT_TEXT",
+            "That looks like a random message rather than a physical item or scrap material. Tell me what item you have (e.g. 'broken ceiling fan', '10kg copper scrap', 'old wooden chair') or attach a photo.",
+            "Unrecognized non-item message.",
+        )
+
+    return None
 
 
 def _heuristic_analysis(
@@ -489,6 +616,18 @@ def _heuristic_analysis(
             "Do you estimate total weight is above 5 kg?",
         ]
     else:
+        if image_count == 0:
+            return _non_item_analysis(
+                "IRRELEVANT_TEXT",
+                "I couldn't find a specific product, appliance, furniture, or recyclable material in that message. Please describe the item (or upload a clear photo) so I can help with repair, pricing, or selling.",
+                "No recognizable item in text.",
+            )
+        if not text:
+            return _non_item_analysis(
+                "IRRELEVANT_IMAGE",
+                "I couldn't clearly recognize a sellable or recyclable item from this photo. Please share a clearer photo of an item, device, furniture, or scrap material and add a quick note (e.g. 'old phone' or 'iron scrap').",
+                "Could not identify a marketplace item in the uploaded image.",
+            )
         name = title or (f"Scanned Visual Item ({image_count} photo{'s' if image_count > 1 else ''})" if image_count else "Submitted Household Resource")
         category = "Electronics" if image_count else "Furniture"
         materials = ["Mixed Polymer", "Metal Frame"]
@@ -620,6 +759,14 @@ async def analyze_resource_multimodal(
 ) -> Tuple[MultimodalAnalysis, str, int]:
     start = time.monotonic()
     imgs = images or []
+
+    # Fast deterministic guard for greetings / farewells / random non-item text when no media is attached
+    if len(imgs) == 0 and not transcript and previous_analysis is None:
+        combined_text = " ".join(x for x in [title, description] if x).strip()
+        non_item = _classify_non_item_text(combined_text)
+        if non_item is not None:
+            return non_item, "angadi-guard", max(1, round((time.monotonic() - start) * 1000))
+
     parts: List[str] = []
     if title:
         parts.append(f"Item title: {title}")

@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     n8n_webhook_header_name: str = "X-Webhook-Secret"
     n8n_webhook_secret: str = ""
     n8n_webhook_timeout_seconds: float = 10.0
+    serverpod_database_url: str = ""
+    serverpod_sync_enabled: bool = True
+    serverpod_sync_max_retries: int = 3
+    serverpod_sync_retry_base_seconds: float = 1.5
 
     model_config = SettingsConfigDict(env_file=str(ENV_PATH), env_file_encoding="utf-8", extra="ignore")
 

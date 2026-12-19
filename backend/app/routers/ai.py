@@ -106,10 +106,69 @@ async def create_investigation(payload: CreateInvestigationRequest):
 
     primary_obj = analysis.objects[0]
     derived_title = (payload.title or "").strip() or primary_obj.name or "Scanned Resource"
-    pipeline = await run_multi_agent_pipeline(analysis, derived_title)
     now = now_iso()
     inv_id = new_id("inv_")
     item_id = new_id("itm_")
+
+    if not analysis.isMarketplaceItem:
+        reply_text = (
+            analysis.friendlyReply
+            or analysis.summary
+            or "Please share a physical item or scrap material to inspect."
+        )
+        item = {
+            "id": item_id,
+            "title": "ANGADI AI",
+            "category": None,
+            "materialsJson": [],
+            "conditionGrade": "UNKNOWN",
+            "quantity": 1,
+            "hazardsJson": ["NONE"],
+            "mediaUrls": media_previews,
+        }
+        investigation = {
+            "id": inv_id,
+            "itemId": item_id,
+            "state": "CONVERSATION",
+            "inputType": analysis.inputType,
+            "friendlyReply": reply_text,
+            "visionFactsJson": {
+                "summary": reply_text,
+                "objects": [],
+                "primaryMaterials": [],
+                "conditionGrade": "UNKNOWN",
+                "conditionRationale": reply_text,
+                "detectedFacts": [],
+                "hazardFlags": ["NONE"],
+                "safetyNotice": None,
+                "transcript": combined_transcript,
+                "researchReport": None,
+                "matchedStakeholders": [],
+                "proposedActions": [],
+            },
+            "assumptionsJson": [],
+            "clarifyingQuestions": [],
+            "decisionRankingJson": None,
+            "recommendedPathway": None,
+            "confidenceScore": analysis.overallConfidence,
+            "createdAt": now,
+            "updatedAt": now,
+            "item": item,
+            "agentRuns": [
+                {
+                    "id": new_id("run_"),
+                    "stepName": "INTENT_GUARD",
+                    "status": "SUCCEEDED",
+                    "outputJson": {"provider": provider, "inputType": analysis.inputType},
+                    "durationMs": duration_ms,
+                }
+            ],
+            "approvals": [],
+        }
+        ai_store.investigations[inv_id] = investigation
+        return {"investigation": investigation}
+
+    pipeline = await run_multi_agent_pipeline(analysis, derived_title)
 
     has_followups = len(analysis.clarifyingQuestions) > 0
     next_state = "CLARIFYING" if has_followups else "AWAITING_APPROVAL"

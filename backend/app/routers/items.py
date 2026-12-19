@@ -30,6 +30,14 @@ from app.services.n8n_automation import (
     upload_image_to_supabase_storage,
 )
 from app.services.realtime import push_chat_message, push_notification
+from app.services.serverpod_db import is_serverpod_configured
+from app.services.serverpod_sync import (
+    build_bid_payload,
+    build_listing_payload,
+    sync_bid_and_listing_async,
+    sync_delete_listing_async,
+    sync_listing_async,
+)
 from app.schemas import (
     BidOut,
     ItemOut,
@@ -53,7 +61,10 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
 UPLOAD_ROOT = Path(__file__).resolve().parents[2] / "uploads"
 
 
-def resolve_expired_auctions(db: Session) -> None:
+def resolve_expired_auctions(
+    db: Session,
+    background_tasks: BackgroundTasks | None = None,
+) -> list[AppItem]:
     """Confirm highest bid or move to direct_sale for any 24h-expired auction."""
     now = datetime.now(timezone.utc)
     expired_items = db.scalars(
@@ -75,6 +86,10 @@ def resolve_expired_auctions(db: Session) -> None:
 
     if changed:
         db.commit()
+        if background_tasks is not None and is_serverpod_configured():
+            for item in expired_items:
+                background_tasks.add_task(sync_listing_async, build_listing_payload(item))
+    return expired_items
 
 
 @router.post("", response_model=ItemOut, status_code=status.HTTP_201_CREATED)
@@ -159,15 +174,19 @@ async def create_sell_item(
     if supabase_item_id and is_n8n_configured():
         background_tasks.add_task(trigger_n8n_published_webhook, listing_type, supabase_item_id)
 
+    if is_serverpod_configured():
+        background_tasks.add_task(sync_listing_async, build_listing_payload(item))
+
     return item
 
 
 @router.get("/my-listings", response_model=list[ItemOut])
 def get_my_listings(
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    resolve_expired_auctions(db)
+    resolve_expired_auctions(db, background_tasks)
     return db.scalars(
         select(AppItem)
         .where(AppItem.seller_id == user.id)
@@ -184,11 +203,12 @@ def _notify_outbid_whatsapp_stub(previous_bidder_id: str, item_title: str, new_a
 
 @router.get("/auctions", response_model=list[ItemOut])
 def get_active_auctions(
+    background_tasks: BackgroundTasks,
     category: str | None = Query(default=None),
     q: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
-    resolve_expired_auctions(db)
+    resolve_expired_auctions(db, background_tasks)
     stmt = select(AppItem).where(AppItem.status == "auction")
     if category and category != "All":
         stmt = stmt.where(AppItem.category == category)
@@ -200,11 +220,12 @@ def get_active_auctions(
 
 @router.get("/direct-sale", response_model=list[ItemOut])
 def get_direct_sale_items(
+    background_tasks: BackgroundTasks,
     category: str | None = Query(default=None),
     q: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
-    resolve_expired_auctions(db)
+    resolve_expired_auctions(db, background_tasks)
     stmt = select(AppItem).where(AppItem.status == "direct_sale")
     if category and category != "All":
         stmt = stmt.where(AppItem.category == category)
@@ -216,10 +237,11 @@ def get_direct_sale_items(
 
 @router.get("/my-bids", response_model=list[ItemOut])
 def get_my_bids_and_purchases(
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    resolve_expired_auctions(db)
+    resolve_expired_auctions(db, background_tasks)
     bid_item_ids = db.scalars(
         select(AppBid.item_id).where(AppBid.bidder_id == user.id).distinct()
     ).all()
@@ -236,10 +258,11 @@ def get_my_bids_and_purchases(
 def stop_auction_early(
     item_id: str,
     body: StopBidRequest,
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    resolve_expired_auctions(db)
+    resolve_expired_auctions(db, background_tasks)
     item = db.get(AppItem, item_id)
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
@@ -260,6 +283,8 @@ def stop_auction_early(
 
     db.commit()
     db.refresh(item)
+    if is_serverpod_configured():
+        background_tasks.add_task(sync_listing_async, build_listing_payload(item))
     return item
 
 
@@ -267,10 +292,11 @@ def stop_auction_early(
 def place_bid(
     item_id: str,
     body: PlaceBidRequest,
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    resolve_expired_auctions(db)
+    resolve_expired_auctions(db, background_tasks)
     item = db.get(AppItem, item_id)
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
@@ -331,6 +357,13 @@ def place_bid(
 
     db.commit()
     db.refresh(item)
+    db.refresh(bid)
+    if is_serverpod_configured():
+        background_tasks.add_task(
+            sync_bid_and_listing_async,
+            build_bid_payload(bid),
+            build_listing_payload(item),
+        )
     return item
 
 
@@ -388,10 +421,11 @@ def record_item_view(
 @router.post("/{item_id}/buy", response_model=ItemOut)
 def buy_direct_sale_item(
     item_id: str,
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    resolve_expired_auctions(db)
+    resolve_expired_auctions(db, background_tasks)
     item = db.get(AppItem, item_id)
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
@@ -412,12 +446,15 @@ def buy_direct_sale_item(
     item.sold_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(item)
+    if is_serverpod_configured():
+        background_tasks.add_task(sync_listing_async, build_listing_payload(item))
     return item
 
 
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_item(
     item_id: str,
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -436,6 +473,8 @@ def delete_item(
 
     db.delete(item)
     db.commit()
+    if is_serverpod_configured():
+        background_tasks.add_task(sync_delete_listing_async, item_id)
     return None
 
 
@@ -443,10 +482,11 @@ def delete_item(
 def submit_negotiation_offer(
     item_id: str,
     body: NegotiateRequest,
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    resolve_expired_auctions(db)
+    resolve_expired_auctions(db, background_tasks)
     item = db.get(AppItem, item_id)
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
@@ -521,6 +561,7 @@ def get_item_offers(item_id: str, db: Session = Depends(get_db)):
 def respond_to_offer(
     offer_id: str,
     body: OfferRespondRequest,
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -581,6 +622,9 @@ def respond_to_offer(
 
     db.commit()
     db.refresh(offer)
+    if body.action == "accepted" and is_serverpod_configured():
+        db.refresh(item)
+        background_tasks.add_task(sync_listing_async, build_listing_payload(item))
     return offer
 
 
@@ -594,6 +638,7 @@ def get_item_bids(item_id: str, db: Session = Depends(get_db)):
 @router.post("/{item_id}/simulate-expiry", response_model=ItemOut)
 def simulate_expiry_for_demo(
     item_id: str,
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -610,7 +655,7 @@ def simulate_expiry_for_demo(
 
     item.auction_ends_at = datetime.now(timezone.utc) - timedelta(seconds=5)
     db.commit()
-    resolve_expired_auctions(db)
+    resolve_expired_auctions(db, background_tasks)
     db.refresh(item)
     return item
 
@@ -619,6 +664,7 @@ def simulate_expiry_for_demo(
 def update_direct_sale_price(
     item_id: str,
     body: UpdatePriceRequest,
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -635,12 +681,15 @@ def update_direct_sale_price(
     item.base_price = round(body.price, 2)
     db.commit()
     db.refresh(item)
+    if is_serverpod_configured():
+        background_tasks.add_task(sync_listing_async, build_listing_payload(item))
     return item
 
 
 @router.post("/{item_id}/cancel", response_model=ItemOut)
 def cancel_direct_sale_item(
     item_id: str,
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -657,12 +706,15 @@ def cancel_direct_sale_item(
     item.status = "cancelled"
     db.commit()
     db.refresh(item)
+    if is_serverpod_configured():
+        background_tasks.add_task(sync_listing_async, build_listing_payload(item))
     return item
 
 
 @router.post("/{item_id}/move-to-auction", response_model=ItemOut)
 def move_direct_sale_to_auction(
     item_id: str,
+    background_tasks: BackgroundTasks,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -680,4 +732,6 @@ def move_direct_sale_to_auction(
     item.auction_ends_at = datetime.now(timezone.utc) + timedelta(hours=24)
     db.commit()
     db.refresh(item)
+    if is_serverpod_configured():
+        background_tasks.add_task(sync_listing_async, build_listing_payload(item))
     return item

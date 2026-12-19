@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -13,6 +14,8 @@ from app.routers.auth import router as auth_router
 from app.routers.items import router as items_router
 from app.routers.notifications import router as notifications_router
 from app.routers.repair import router as repair_router
+from app.services.serverpod_db import dispose_serverpod_engine, is_serverpod_configured
+from app.services.serverpod_sync import sync_initial_backfill_async
 
 UPLOAD_ROOT = Path(__file__).resolve().parents[1] / "uploads"
 UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
@@ -21,7 +24,15 @@ UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
-    yield
+    backfill_task: asyncio.Task | None = None
+    if is_serverpod_configured():
+        backfill_task = asyncio.create_task(sync_initial_backfill_async())
+    try:
+        yield
+    finally:
+        if backfill_task is not None and not backfill_task.done():
+            backfill_task.cancel()
+        dispose_serverpod_engine()
 
 
 app = FastAPI(

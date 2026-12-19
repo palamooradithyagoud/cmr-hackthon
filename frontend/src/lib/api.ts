@@ -473,6 +473,8 @@ export interface AiInvestigation {
   id: string;
   itemId: string;
   state: string;
+  inputType?: string | null;
+  friendlyReply?: string | null;
   confidenceScore: number | null;
   recommendedPathway: string | null;
   decisionRankingJson: AiDecisionRanking | null;
