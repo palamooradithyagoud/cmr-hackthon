@@ -879,7 +879,7 @@ export async function withdrawPledge(
   pledgeId: string
 ): Promise<void> {
   const res = await fetch(
-    `${API_BASE_URL}/api/announcements/pledges/${pledgeId}`,
+    `${getApiBaseUrl()}/api/announcements/pledges/${pledgeId}`,
     {
       method: "DELETE",
       headers: { Authorization: `Bearer ${token}` },
