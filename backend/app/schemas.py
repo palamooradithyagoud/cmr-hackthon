@@ -112,3 +112,81 @@ class RepairSearchResponse(BaseModel):
     search_radius_km: int
     location_label: str
     shops: list[RepairShopOut]
+
+
+class AnnouncementCreateRequest(BaseModel):
+    title: str = Field(..., min_length=3, max_length=140)
+    category: str = Field("Metal & Scrap", min_length=2, max_length=60)
+    required_quantity: float = Field(..., gt=0)
+    unit: Literal["kg", "tons", "units", "liters"] = "kg"
+    description: str = Field(..., min_length=5, max_length=1000)
+    offered_rate: str | None = Field(default=None, max_length=60)
+    pickup_mode: Literal["pickup", "dropoff", "both"] = "both"
+    urgency: Literal["urgent_48h", "standard", "ongoing"] = "standard"
+    contact_name: str = Field(..., min_length=2, max_length=80)
+    phone: str = Field(..., min_length=6, max_length=30)
+    whatsapp_number: str = Field(..., min_length=6, max_length=30)
+    address: str = Field(..., min_length=4, max_length=400)
+    locality: str = Field(..., min_length=2, max_length=100)
+
+
+class AnnouncementStatusRequest(BaseModel):
+    status: Literal["open", "fulfilled", "closed"]
+
+
+class AnnouncementOut(BaseModel):
+    id: str
+    business_id: str
+    business_name: str
+    title: str
+    category: str
+    required_quantity: float
+    unit: str
+    fulfilled_quantity: float
+    description: str
+    offered_rate: str | None = None
+    pickup_mode: str
+    urgency: str
+    contact_name: str
+    phone: str
+    whatsapp_number: str
+    address: str
+    locality: str
+    status: Literal["open", "fulfilled", "closed"]
+    queue_count: int = 0
+    created_at: datetime
+
+    @field_validator("created_at", mode="after")
+    @classmethod
+    def ensure_utc_announcement_date(cls, v: datetime | None) -> datetime | None:
+        return _ensure_utc(v)
+
+
+class PledgeCreateRequest(BaseModel):
+    contributor_name: str = Field(..., min_length=2, max_length=80)
+    phone: str = Field(..., min_length=6, max_length=30)
+    quantity: float = Field(..., gt=0)
+    note: str = Field(..., min_length=3, max_length=500)
+
+
+class PledgeRespondRequest(BaseModel):
+    status: Literal["accepted", "rejected", "collected"]
+
+
+class PledgeOut(BaseModel):
+    id: str
+    announcement_id: str
+    announcement_title: str | None = None
+    announcement_unit: str | None = None
+    contributor_id: str
+    contributor_name: str
+    phone: str
+    quantity: float
+    note: str | None = None
+    status: Literal["pending", "accepted", "collected", "rejected"]
+    created_at: datetime
+
+    @field_validator("created_at", mode="after")
+    @classmethod
+    def ensure_utc_pledge_date(cls, v: datetime | None) -> datetime | None:
+        return _ensure_utc(v)
