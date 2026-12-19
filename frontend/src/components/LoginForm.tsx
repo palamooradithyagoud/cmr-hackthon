@@ -8,6 +8,8 @@ import {
   motion,
   useReducedMotion,
 } from "motion/react";
+import { loginWithUsername } from "@/lib/api";
+import { saveSession } from "@/lib/auth";
 import { DOCK_EASE } from "@/lib/logoAnimationSpec";
 
 type AuthMode = "login" | "signup";
@@ -62,7 +64,21 @@ export function LoginForm({ visible }: LoginFormProps) {
     }
 
     setSubmitting(true);
-    window.setTimeout(() => {
+    const minDelay = new Promise<void>((resolve) =>
+      window.setTimeout(resolve, 1400)
+    );
+    const authAttempt = loginWithUsername(
+      trimmedEmail.slice(0, 60),
+      isBusiness ? "business" : "user"
+    )
+      .then((res) => {
+        saveSession(res.access_token, res.user);
+      })
+      .catch(() => {
+        // Keep frontend flow navigable even if backend is offline
+      });
+
+    void Promise.all([minDelay, authAttempt]).then(() => {
       if (mode === "login" && !isBusiness) {
         router.push("/users");
         return;
@@ -75,7 +91,7 @@ export function LoginForm({ visible }: LoginFormProps) {
           ? `Signed in (${roleLabel}) as ${trimmedEmail}`
           : `${roleLabel} account created for ${trimmedEmail}`
       );
-    }, 1400);
+    });
   };
 
   const toggleMode = () => {

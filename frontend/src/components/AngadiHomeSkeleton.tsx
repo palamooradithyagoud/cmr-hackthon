@@ -12,28 +12,39 @@ import {
 } from "motion/react";
 import { LOGO_HEIGHT, LOGO_PIECES, LOGO_WIDTH } from "@/lib/logoAnimationSpec";
 import {
+  fetchActiveAuctions,
+  fetchDirectSaleItems,
+  type SellItem,
+} from "@/lib/api";
+import { clearSession, getSession, type AuthUser } from "@/lib/auth";
+import { formatInr, formatTimeRemaining } from "@/lib/formatters";
+import {
   ANGADI_CATEGORIES,
   CategoryIcon,
   type CategoryId,
 } from "@/components/CategoryIcons";
 
-type BottomTab = "home" | "favorites" | "chats" | "profile";
+type BottomTab = "home" | "ai" | "chats" | "profile";
 
 const FEATURED_SLOTS = Array.from({ length: 3 }, (_, i) => i);
 const POPULAR_SLOTS = Array.from({ length: 5 }, (_, i) => i);
 const SEARCH_TOPICS = ANGADI_CATEGORIES.map((c) => c.searchTerm);
 
 const DRAWER_MENU_ITEMS = [
-  "About ANGADI",
-  "My Listings",
-  "My Auctions",
-  "Reset Password",
-  "Help desk",
-];
+  { label: "About ANGADI", href: null },
+  { label: "My Listings", href: "/my-auctions?tab=sale" },
+  { label: "My Auctions", href: "/my-auctions?tab=auctions" },
+  { label: "Reset Password", href: null },
+  { label: "Help desk", href: null },
+] as const;
 
 export function AngadiHomeSkeleton() {
   const router = useRouter();
   const prefersReducedMotion = useReducedMotion();
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [auctions, setAuctions] = useState<SellItem[]>([]);
+  const [popularItems, setPopularItems] = useState<SellItem[]>([]);
+  const [showAllAuctions, setShowAllAuctions] = useState(false);
   const [activeTab, setActiveTab] = useState<BottomTab>("home");
   const [profileOpen, setProfileOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
@@ -47,6 +58,45 @@ export function AngadiHomeSkeleton() {
   const [searchFocused, setSearchFocused] = useState(false);
   const [topicIndex, setTopicIndex] = useState(0);
   const [isScrolled, setIsScrolled] = useState(false);
+
+  useEffect(() => {
+    const active = getSession();
+    setCurrentUser(active?.user ?? null);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const matchesSelectedCategory = (itemCat: string) => {
+      if (!selectedCategory || selectedCategory === "general") return true;
+      const norm = itemCat.toLowerCase();
+      if (selectedCategory === "metal-scrap") return norm.includes("metal");
+      if (selectedCategory === "papers-books") return norm.includes("paper");
+      return norm === selectedCategory.toLowerCase() ||
+        norm ===
+          (ANGADI_CATEGORIES.find((c) => c.id === selectedCategory)?.label.toLowerCase() ?? "");
+    };
+
+    Promise.all([
+      fetchActiveAuctions(undefined, searchQuery).catch(() => [] as SellItem[]),
+      fetchDirectSaleItems(undefined, searchQuery).catch(() => [] as SellItem[]),
+    ]).then(([liveAuctions, directItems]) => {
+      if (cancelled) return;
+      const filteredAuctions = liveAuctions.filter((item) =>
+        matchesSelectedCategory(item.category)
+      );
+      const filteredDirect = directItems.filter((item) =>
+        matchesSelectedCategory(item.category)
+      );
+      setAuctions(filteredAuctions);
+      // Auctions belong strictly in the Auction section; Popular only shows direct-sale items.
+      setPopularItems(filteredDirect);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCategory, searchQuery]);
 
   useEffect(() => {
     if (!profileOpen && !createMenuOpen) return;
@@ -105,25 +155,44 @@ export function AngadiHomeSkeleton() {
             Menu
           </h2>
 
-          {/* Avatar box + Name/ID placeholder slots */}
+          {/* Avatar box + Signed-in User Name/Role */}
           <div className="mt-5">
-            <div className="h-[92px] w-[92px] rounded-2xl border border-dashed border-white/30 bg-white/10" />
-            <div className="mt-4 space-y-2">
-              <div className="h-3.5 w-36 rounded-full bg-white/85" />
-              <div className="h-3.5 w-24 rounded-full bg-white/85" />
-              <div className="h-2.5 w-28 rounded-full bg-white/35" />
+            <div className="flex h-[92px] w-[92px] items-center justify-center rounded-2xl border border-dashed border-white/30 bg-white/10 text-2xl font-bold uppercase text-white/90">
+              {currentUser ? currentUser.username.slice(0, 2) : ""}
             </div>
+            {currentUser ? (
+              <div className="mt-4">
+                <p className="truncate text-[15px] font-semibold text-white">
+                  {currentUser.username}
+                </p>
+                <p className="mt-0.5 text-xs uppercase tracking-wider text-white/55">
+                  {currentUser.role} account
+                </p>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-2">
+                <div className="h-3.5 w-36 rounded-full bg-white/85" />
+                <div className="h-3.5 w-24 rounded-full bg-white/85" />
+                <div className="h-2.5 w-28 rounded-full bg-white/35" />
+              </div>
+            )}
           </div>
 
           {/* Menu list matching the clean spacing & typography of the reference */}
           <nav aria-label="Profile navigation" className="mt-8 space-y-5">
             {DRAWER_MENU_ITEMS.map((item) => (
               <button
-                key={item}
+                key={item.label}
                 type="button"
+                onClick={() => {
+                  if (item.href) {
+                    setProfileOpen(false);
+                    router.push(item.href);
+                  }
+                }}
                 className="block w-full text-left text-[15px] font-medium text-white/95 transition hover:text-white"
               >
-                {item}
+                {item.label}
               </button>
             ))}
           </nav>
@@ -132,7 +201,10 @@ export function AngadiHomeSkeleton() {
           <div className="mt-6 border-t border-white/15 pt-5">
             <button
               type="button"
-              onClick={() => router.push("/")}
+              onClick={() => {
+                clearSession();
+                router.push("/");
+              }}
               className="block w-full text-left text-[15px] font-medium text-white/65 transition hover:text-white"
             >
               Logout
@@ -419,27 +491,81 @@ export function AngadiHomeSkeleton() {
               </h2>
               <button
                 type="button"
+                onClick={() => setShowAllAuctions((prev) => !prev)}
                 className="text-xs font-medium text-[#FF827D] transition hover:opacity-80"
               >
-                View All
+                {showAllAuctions ? "Show Row" : "View All"}
               </button>
             </div>
 
-            <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1">
-              {FEATURED_SLOTS.map((slot) => (
-                <article key={slot} className="w-[228px] shrink-0">
-                  {/* Image placeholder box */}
-                  <div className="relative h-[122px] w-full rounded-2xl border border-dashed border-neutral-200 bg-neutral-100/90 p-2.5">
-                    <div className="h-5 w-16 rounded-md bg-white/90 shadow-2xs" />
-                  </div>
-                  {/* Title + subtitle placeholder boxes */}
-                  <div className="mt-2.5 space-y-1.5 px-0.5">
-                    <div className="h-3.5 w-40 rounded-full bg-neutral-200/90" />
-                    <div className="h-2.5 w-32 rounded-full bg-neutral-100" />
-                  </div>
-                </article>
-              ))}
-            </div>
+            {auctions.length > 0 ? (
+              <div
+                className={
+                  showAllAuctions
+                    ? "mt-3 grid grid-cols-2 gap-3 px-4"
+                    : "no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1"
+                }
+              >
+                {auctions.map((item) => (
+                  <article
+                    key={item.id}
+                    onClick={() => router.push(`/auction/${item.id}`)}
+                    className={
+                      showAllAuctions
+                        ? "cursor-pointer"
+                        : "w-[228px] shrink-0 cursor-pointer"
+                    }
+                  >
+                    <div className="relative h-[122px] w-full overflow-hidden rounded-2xl border border-neutral-100 bg-neutral-100">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={item.image_url}
+                        alt={item.title}
+                        className="h-full w-full object-cover"
+                      />
+                      <span className="absolute left-2.5 top-2.5 rounded-md bg-white/95 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-800">
+                        {item.category}
+                      </span>
+                      <span className="absolute right-2.5 top-2.5 rounded-md bg-neutral-900/85 px-2 py-0.5 text-[10px] font-medium text-white">
+                        {formatTimeRemaining(item.auction_ends_at)}
+                      </span>
+                    </div>
+                    <div className="mt-2 px-0.5">
+                      <h3 className="truncate text-[13.5px] font-semibold text-neutral-900">
+                        {item.title}
+                      </h3>
+                      <div className="mt-0.5 flex items-center justify-between text-xs">
+                        <span className="font-bold text-neutral-900">
+                          {formatInr(
+                            item.current_highest_bid ?? item.base_price
+                          )}
+                        </span>
+                        <span className="text-neutral-400">
+                          {item.bid_count}{" "}
+                          {item.bid_count === 1 ? "bid" : "bids"}
+                        </span>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1">
+                {FEATURED_SLOTS.map((slot) => (
+                  <article key={slot} className="w-[228px] shrink-0">
+                    {/* Image placeholder box */}
+                    <div className="relative h-[122px] w-full rounded-2xl border border-dashed border-neutral-200 bg-neutral-100/90 p-2.5">
+                      <div className="h-5 w-16 rounded-md bg-white/90 shadow-2xs" />
+                    </div>
+                    {/* Title + subtitle placeholder boxes */}
+                    <div className="mt-2.5 space-y-1.5 px-0.5">
+                      <div className="h-3.5 w-40 rounded-full bg-neutral-200/90" />
+                      <div className="h-2.5 w-32 rounded-full bg-neutral-100" />
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* Popular list item boxes */}
@@ -450,36 +576,83 @@ export function AngadiHomeSkeleton() {
               </h2>
             </div>
 
-            <div className="mt-3 space-y-3">
-              {POPULAR_SLOTS.map((slot) => (
-                <article
-                  key={slot}
-                  className="flex gap-3 rounded-2xl border border-neutral-100 bg-white p-2.5 shadow-[0_2px_12px_rgba(15,23,42,0.04)]"
-                >
-                  {/* Thumbnail placeholder box */}
-                  <div className="h-[88px] w-[88px] shrink-0 rounded-xl border border-dashed border-neutral-200 bg-neutral-100/90" />
+            {popularItems.length > 0 ? (
+              <div className="mt-3 space-y-3">
+                {popularItems.map((item) => (
+                  <article
+                    key={item.id}
+                    onClick={() => router.push(`/auction/${item.id}`)}
+                    className="flex cursor-pointer gap-3 rounded-2xl border border-neutral-100 bg-white p-2.5 shadow-[0_2px_12px_rgba(15,23,42,0.04)] transition hover:border-neutral-200"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={item.image_url}
+                      alt={item.title}
+                      className="h-[88px] w-[88px] shrink-0 rounded-xl border border-neutral-100 bg-neutral-100 object-cover"
+                    />
+                    <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="truncate text-sm font-semibold text-neutral-900">
+                            {item.title}
+                          </h3>
+                          <span className="shrink-0 text-[11px] font-medium text-neutral-400">
+                            {item.status === "auction"
+                              ? formatTimeRemaining(item.auction_ends_at)
+                              : "Buy Now"}
+                          </span>
+                        </div>
+                        <p className="mt-1 truncate text-xs text-neutral-500">
+                          {item.description}
+                        </p>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-neutral-400">
+                          {item.category} · {item.bid_count}{" "}
+                          {item.bid_count === 1 ? "bid" : "bids"}
+                        </span>
+                        <span className="font-bold text-neutral-900">
+                          {formatInr(
+                            item.current_highest_bid ?? item.base_price
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="mt-3 space-y-3">
+                {POPULAR_SLOTS.map((slot) => (
+                  <article
+                    key={slot}
+                    className="flex gap-3 rounded-2xl border border-neutral-100 bg-white p-2.5 shadow-[0_2px_12px_rgba(15,23,42,0.04)]"
+                  >
+                    {/* Thumbnail placeholder box */}
+                    <div className="h-[88px] w-[88px] shrink-0 rounded-xl border border-dashed border-neutral-200 bg-neutral-100/90" />
 
-                  {/* Content boxes */}
-                  <div className="flex flex-1 flex-col justify-between py-0.5">
-                    <div>
+                    {/* Content boxes */}
+                    <div className="flex flex-1 flex-col justify-between py-0.5">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="h-3.5 w-28 rounded-full bg-neutral-200/90" />
+                          <div className="h-2.5 w-8 rounded-full bg-neutral-100" />
+                        </div>
+                        <div className="mt-2 h-3 w-24 rounded-full bg-neutral-100" />
+                      </div>
+
                       <div className="flex items-center justify-between gap-2">
-                        <div className="h-3.5 w-28 rounded-full bg-neutral-200/90" />
-                        <div className="h-2.5 w-8 rounded-full bg-neutral-100" />
+                        <div className="flex items-center gap-1.5">
+                          <div className="h-3 w-3 rounded-full bg-neutral-200/80" />
+                          <div className="h-2.5 w-20 rounded-full bg-neutral-100" />
+                        </div>
+                        <div className="h-3.5 w-16 rounded-full bg-neutral-200/90" />
                       </div>
-                      <div className="mt-2 h-3 w-24 rounded-full bg-neutral-100" />
                     </div>
-
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <div className="h-3 w-3 rounded-full bg-neutral-200/80" />
-                        <div className="h-2.5 w-20 rounded-full bg-neutral-100" />
-                      </div>
-                      <div className="h-3.5 w-16 rounded-full bg-neutral-200/90" />
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
+                  </article>
+                ))}
+              </div>
+            )}
           </section>
         </div>
       </motion.div>
@@ -541,7 +714,7 @@ export function AngadiHomeSkeleton() {
           )}
         </AnimatePresence>
 
-        {/* Auction / Sale two-option popup above the '+' pill */}
+        {/* Auction / Sell / Repair three-option popup above the '+' pill */}
         <AnimatePresence>
           {createMenuOpen && !profileOpen && (
             <motion.div
@@ -563,7 +736,7 @@ export function AngadiHomeSkeleton() {
                   ? { duration: 0 }
                   : { type: "spring", stiffness: 420, damping: 30 }
               }
-              className="pointer-events-auto absolute bottom-[max(84px,calc(env(safe-area-inset-bottom)+70px))] left-1/2 grid w-[256px] -translate-x-1/2 grid-cols-2 gap-2.5"
+              className="pointer-events-auto absolute bottom-[max(84px,calc(env(safe-area-inset-bottom)+70px))] left-1/2 grid w-[336px] max-w-[calc(100vw-32px)] -translate-x-1/2 grid-cols-3 gap-2"
             >
               <button
                 type="button"
@@ -572,11 +745,11 @@ export function AngadiHomeSkeleton() {
                   setCreateMenuOpen(false);
                   router.push("/auction");
                 }}
-                className="flex flex-col items-center gap-1.5 rounded-2xl border border-neutral-200/90 bg-white px-3 py-3.5 text-center shadow-[0_8px_24px_rgba(15,23,42,0.10)] transition hover:border-neutral-300 active:scale-[0.97]"
+                className="flex flex-col items-center gap-1.5 rounded-2xl border border-neutral-200/90 bg-white px-2 py-3.5 text-center shadow-[0_8px_24px_rgba(15,23,42,0.10)] transition hover:border-neutral-300 active:scale-[0.97]"
               >
                 <svg
-                  width="22"
-                  height="22"
+                  width="21"
+                  height="21"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -592,10 +765,10 @@ export function AngadiHomeSkeleton() {
                   <path d="m9 7 8 8" />
                   <path d="m21 11-8-8" />
                 </svg>
-                <span className="text-[13px] font-semibold text-neutral-900">
+                <span className="text-[12.5px] font-semibold text-neutral-900">
                   Auction
                 </span>
-                <span className="text-[11px] text-neutral-400">
+                <span className="text-[10.5px] text-neutral-400">
                   Live bidding
                 </span>
               </button>
@@ -605,13 +778,13 @@ export function AngadiHomeSkeleton() {
                 role="menuitem"
                 onClick={() => {
                   setCreateMenuOpen(false);
-                  setCreateToast("Sale");
+                  router.push("/sale");
                 }}
-                className="flex flex-col items-center gap-1.5 rounded-2xl border border-neutral-200/90 bg-white px-3 py-3.5 text-center shadow-[0_8px_24px_rgba(15,23,42,0.10)] transition hover:border-neutral-300 active:scale-[0.97]"
+                className="flex flex-col items-center gap-1.5 rounded-2xl border border-neutral-200/90 bg-white px-2 py-3.5 text-center shadow-[0_8px_24px_rgba(15,23,42,0.10)] transition hover:border-neutral-300 active:scale-[0.97]"
               >
                 <svg
-                  width="22"
-                  height="22"
+                  width="21"
+                  height="21"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -624,11 +797,42 @@ export function AngadiHomeSkeleton() {
                   <path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" />
                   <circle cx="7.5" cy="7.5" r=".5" fill="currentColor" />
                 </svg>
-                <span className="text-[13px] font-semibold text-neutral-900">
-                  Sale
+                <span className="text-[12.5px] font-semibold text-neutral-900">
+                  Sell
                 </span>
-                <span className="text-[11px] text-neutral-400">
+                <span className="text-[10.5px] text-neutral-400">
                   Fixed price
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setCreateMenuOpen(false);
+                  router.push("/repair");
+                }}
+                className="flex flex-col items-center gap-1.5 rounded-2xl border border-neutral-200/90 bg-white px-2 py-3.5 text-center shadow-[0_8px_24px_rgba(15,23,42,0.10)] transition hover:border-neutral-300 active:scale-[0.97]"
+              >
+                <svg
+                  width="21"
+                  height="21"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="text-neutral-900"
+                  aria-hidden="true"
+                >
+                  <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z" />
+                </svg>
+                <span className="text-[12.5px] font-semibold text-neutral-900">
+                  Repair
+                </span>
+                <span className="text-[10.5px] text-neutral-400">
+                  Fix &amp; reuse
                 </span>
               </button>
             </motion.div>
@@ -673,12 +877,12 @@ export function AngadiHomeSkeleton() {
           <button
             type="button"
             onClick={() => {
-              setActiveTab("favorites");
+              setActiveTab("ai");
               setProfileOpen(false);
               setCreateMenuOpen(false);
             }}
             className={`flex flex-col items-center justify-center gap-1 py-0.5 text-[10.5px] font-medium transition ${
-              activeTab === "favorites" && !profileOpen
+              activeTab === "ai" && !profileOpen
                 ? "text-neutral-900"
                 : "text-neutral-400"
             }`}
@@ -687,20 +891,18 @@ export function AngadiHomeSkeleton() {
               width="19"
               height="19"
               viewBox="0 0 24 24"
-              fill={
-                activeTab === "favorites" && !profileOpen
-                  ? "currentColor"
-                  : "none"
-              }
+              fill={activeTab === "ai" && !profileOpen ? "currentColor" : "none"}
               stroke="currentColor"
               strokeWidth="1.85"
               strokeLinecap="round"
               strokeLinejoin="round"
               aria-hidden="true"
             >
-              <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+              <path d="M12 3l1.7 4.8L18.5 9.5l-4.8 1.7L12 16l-1.7-4.8L5.5 9.5l4.8-1.7Z" />
+              <path d="M18.5 16v3" />
+              <path d="M17 17.5h3" />
             </svg>
-            Favorites
+            AI Mode
           </button>
 
           {/* Center Coral '+' Action Pill (clean, no glow; rotates 45deg when menu open) */}

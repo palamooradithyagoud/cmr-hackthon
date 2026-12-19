@@ -225,3 +225,14 @@ export async function simulateAuctionExpiry(
   if (!res.ok) throw new Error(await parseError(res));
   return res.json();
 }
+
+export async function deleteSellItem(
+  token: string,
+  itemId: string
+): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/items/${itemId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+}

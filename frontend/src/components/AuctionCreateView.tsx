@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { createSellItem, loginWithUsername } from "@/lib/api";
+import { getSession, saveSession } from "@/lib/auth";
 import {
   AUCTION_CATEGORIES,
   CategoryIcon,
@@ -13,12 +15,53 @@ interface PhotoPreview {
   id: string;
   url: string;
   name: string;
+  file: File;
 }
 
 const MAX_PHOTOS = 5;
 const STEP_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
-export function AuctionCreateView() {
+/** Generates a clean fallback PNG image when user publishes without selecting a file. */
+async function createFallbackPhoto(titleText: string): Promise<File> {
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 480;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#F4F4F5";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#FF827D";
+    ctx.beginPath();
+    ctx.arc(240, 200, 48, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#BBA5FF";
+    ctx.beginPath();
+    ctx.arc(380, 240, 48, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#63EDD3";
+    ctx.beginPath();
+    ctx.arc(260, 300, 44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#171717";
+    ctx.font = "600 24px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(titleText.slice(0, 32) || "ANGADI Auction", 320, 410);
+  }
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error("Could not create image"))),
+      "image/png"
+    );
+  });
+  return new File([blob], "auction-item.png", { type: "image/png" });
+}
+
+export interface AuctionCreateViewProps {
+  mode?: "auction" | "direct_sale";
+}
+
+export function AuctionCreateView({ mode = "auction" }: AuctionCreateViewProps) {
+  const isDirectSale = mode === "direct_sale";
   const router = useRouter();
   const prefersReducedMotion = useReducedMotion();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -69,6 +112,7 @@ export function AuctionCreateView() {
       id: `${Date.now()}-${idx}-${file.name}`,
       url: URL.createObjectURL(file),
       name: file.name,
+      file,
     }));
 
     setPhotos((prev) => [...prev, ...nextPreviews]);
@@ -83,7 +127,7 @@ export function AuctionCreateView() {
     });
   };
 
-  const handlePublish = (e: React.FormEvent<HTMLFormElement>) => {
+  const handlePublish = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting) return;
     setError(null);
@@ -103,10 +147,43 @@ export function AuctionCreateView() {
     }
 
     setSubmitting(true);
-    window.setTimeout(() => {
-      setSubmitting(false);
+    try {
+      let session = getSession();
+      if (!session?.token) {
+        const auth = await loginWithUsername("guest@angadi.app", "user");
+        saveSession(auth.access_token, auth.user);
+        session = { token: auth.access_token, user: auth.user };
+      }
+
+      const uploadFile =
+        photos.length > 0
+          ? photos[0].file
+          : await createFallbackPhoto(title.trim());
+
+      const formData = new FormData();
+      formData.append("title", title.trim());
+      formData.append("description", description.trim());
+      formData.append("category", selectedItem?.label || "General");
+      formData.append("base_price", String(numericPrice));
+      formData.append("listing_type", mode);
+      formData.append("image", uploadFile);
+
+      await createSellItem(session.token, formData);
       setPublished(true);
-    }, 1100);
+      window.setTimeout(() => {
+        router.push("/users");
+      }, 900);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : isDirectSale
+            ? "Failed to publish sale listing."
+            : "Failed to publish auction."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -144,7 +221,7 @@ export function AuctionCreateView() {
         </button>
 
         <span className="text-[15px] font-semibold tracking-tight text-neutral-900">
-          Create Auction
+          {isDirectSale ? "Create Sale" : "Create Auction"}
         </span>
 
         <span className="w-9 text-right text-xs font-medium text-neutral-400">
@@ -191,7 +268,9 @@ export function AuctionCreateView() {
                   Select a category
                 </h1>
                 <p className="mt-1 text-sm text-neutral-500">
-                  Choose what you want to put up for auction
+                  {isDirectSale
+                    ? "Choose what you want to list for direct sale"
+                    : "Choose what you want to put up for auction"}
                 </p>
               </div>
 
@@ -354,7 +433,7 @@ export function AuctionCreateView() {
                     htmlFor="auction-price"
                     className="mb-1.5 block text-xs font-medium text-neutral-700"
                   >
-                    Starting price
+                    {isDirectSale ? "Sale price" : "Starting price"}
                   </label>
                   <div className="relative flex items-center">
                     <span className="pointer-events-none absolute left-3.5 text-sm font-semibold text-neutral-500">
@@ -449,13 +528,7 @@ export function AuctionCreateView() {
                           strokeLinejoin="round"
                           aria-hidden="true"
                         >
-                          <rect
-                            x="3"
-                            y="5"
-                            width="18"
-                            height="14"
-                            rx="2"
-                          />
+                          <rect x="3" y="5" width="18" height="14" rx="2" />
                           <circle cx="8.5" cy="10.5" r="1.5" />
                           <path d="m21 16-5-5-6 6-2.5-2.5L3 19" />
                         </svg>
@@ -482,13 +555,17 @@ export function AuctionCreateView() {
                   role="status"
                   className="mt-4 flex items-center justify-between rounded-xl bg-[#63EDD3]/25 px-3.5 py-2.5 text-xs font-medium text-teal-950"
                 >
-                  <span>Auction draft ready!</span>
+                  <span>
+                    {isDirectSale
+                      ? "Sale listing published!"
+                      : "Auction published live!"}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => router.push("/users")}
+                    onClick={() => router.push("/my-auctions")}
                     className="font-semibold underline underline-offset-2"
                   >
-                    Back to Home
+                    View My Listings
                   </button>
                 </div>
               )}
@@ -539,7 +616,11 @@ export function AuctionCreateView() {
                         />
                       </svg>
                     )}
-                    {submitting ? "Publishing..." : "Publish Auction"}
+                    {submitting
+                      ? "Publishing..."
+                      : isDirectSale
+                        ? "Publish Sale"
+                        : "Publish Auction"}
                   </span>
                 </button>
               </div>
