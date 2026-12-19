@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "looplocal-hackathon-dev-secret-key-change-me"
     backend_public_url: str = "http://127.0.0.1:8000"
     cors_origins: str = "http://localhost:3000"
+    google_maps_api_key: str = ""
 
     model_config = SettingsConfigDict(env_file=str(ENV_PATH), env_file_encoding="utf-8", extra="ignore")
 

@@ -31,6 +31,8 @@ class ItemOut(BaseModel):
     title: str
     description: str
     category: str
+    condition: str = "Good"
+    is_negotiable: bool = True
     image_url: str
     base_price: float
     current_highest_bid: float | None = None
@@ -76,6 +78,10 @@ class OfferRespondRequest(BaseModel):
     action: Literal["accepted", "rejected"]
 
 
+class UpdatePriceRequest(BaseModel):
+    price: float = Field(..., gt=0)
+
+
 class OfferOut(BaseModel):
     id: str
     item_id: str
@@ -89,3 +95,20 @@ class OfferOut(BaseModel):
     @classmethod
     def ensure_utc_offer_date(cls, v: datetime | None) -> datetime | None:
         return _ensure_utc(v)
+
+
+class RepairShopOut(BaseModel):
+    name: str
+    address: str
+    phone: str | None = None
+    category: str
+    distance_km: float
+    google_maps_url: str
+
+
+class RepairSearchResponse(BaseModel):
+    item_name: str
+    detected_service: str
+    search_radius_km: int
+    location_label: str
+    shops: list[RepairShopOut]

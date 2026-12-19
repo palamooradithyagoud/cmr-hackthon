@@ -46,6 +46,8 @@ class AppItem(Base):
     title: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     category: Mapped[str] = mapped_column(String(60), nullable=False, default="General")
+    condition: Mapped[str] = mapped_column(String(40), nullable=False, default="Good")
+    is_negotiable: Mapped[bool] = mapped_column(nullable=False, default=True)
     image_url: Mapped[str] = mapped_column(Text, nullable=False)
     base_price: Mapped[float] = mapped_column(Float, nullable=False)
     current_highest_bid: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -125,6 +127,16 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
+    # Lightweight additive column migration for existing databases
+    with engine.begin() as conn:
+        for ddl in (
+            "alter table app_items add column condition varchar(40) not null default 'Good'",
+            "alter table app_items add column is_negotiable boolean not null default true",
+        ):
+            try:
+                conn.execute(text(ddl))
+            except Exception:
+                pass
 
 
 def get_db():

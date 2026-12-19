@@ -236,3 +236,33 @@ export async function deleteSellItem(
   });
   if (!res.ok) throw new Error(await parseError(res));
 }
+
+export interface RepairShop {
+  name: string;
+  address: string;
+  phone: string | null;
+  category: string;
+  distance_km: number;
+  google_maps_url: string;
+}
+
+export interface RepairSearchResult {
+  item_name: string;
+  detected_service: string;
+  search_radius_km: number;
+  location_label: string;
+  shops: RepairShop[];
+}
+
+export async function findRepairShops(
+  token: string,
+  formData: FormData
+): Promise<RepairSearchResult> {
+  const res = await fetch(`${API_BASE_URL}/api/repair/find-shops`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData,
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
