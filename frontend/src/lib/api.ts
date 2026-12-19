@@ -53,8 +53,133 @@ export async function fetchMyListings(token: string): Promise<SellItem[]> {
   return res.json();
 }
 
-export async function fetchDirectSaleItems(): Promise<SellItem[]> {
-  const res = await fetch(`${API_BASE_URL}/api/items/direct-sale`);
+export interface BidRecord {
+  id: string;
+  item_id: string;
+  bidder_id: string;
+  amount: number;
+  created_at: string;
+}
+
+export interface OfferRecord {
+  id: string;
+  item_id: string;
+  buyer_id: string;
+  buyer_username: string;
+  amount: number;
+  status: "pending" | "accepted" | "rejected";
+  created_at: string;
+}
+
+export async function submitNegotiationOffer(
+  token: string,
+  itemId: string,
+  amount: number
+): Promise<OfferRecord> {
+  const res = await fetch(`${API_BASE_URL}/api/items/${itemId}/negotiate`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ amount }),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function fetchItemOffers(itemId: string): Promise<OfferRecord[]> {
+  const res = await fetch(`${API_BASE_URL}/api/items/${itemId}/offers`);
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function respondToOffer(
+  token: string,
+  offerId: string,
+  action: "accepted" | "rejected"
+): Promise<OfferRecord> {
+  const res = await fetch(`${API_BASE_URL}/api/items/offers/${offerId}/respond`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action }),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+function buildFilterQuery(category?: string, q?: string): string {
+  const params = new URLSearchParams();
+  if (category && category !== "All") params.set("category", category);
+  if (q && q.trim()) params.set("q", q.trim());
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export async function fetchActiveAuctions(
+  category?: string,
+  q?: string
+): Promise<SellItem[]> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/items/auctions${buildFilterQuery(category, q)}`
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function fetchDirectSaleItems(
+  category?: string,
+  q?: string
+): Promise<SellItem[]> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/items/direct-sale${buildFilterQuery(category, q)}`
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function fetchMyBids(token: string): Promise<SellItem[]> {
+  const res = await fetch(`${API_BASE_URL}/api/items/my-bids`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function placeBid(
+  token: string,
+  itemId: string,
+  amount: number
+): Promise<SellItem> {
+  const res = await fetch(`${API_BASE_URL}/api/items/${itemId}/bid`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ amount }),
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function buyDirectSaleItem(
+  token: string,
+  itemId: string
+): Promise<SellItem> {
+  const res = await fetch(`${API_BASE_URL}/api/items/${itemId}/buy`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json();
+}
+
+export async function fetchItemBids(itemId: string): Promise<BidRecord[]> {
+  const res = await fetch(`${API_BASE_URL}/api/items/${itemId}/bids`);
   if (!res.ok) throw new Error(await parseError(res));
   return res.json();
 }

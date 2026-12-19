@@ -61,3 +61,31 @@ class BidOut(BaseModel):
     bidder_id: str
     amount: float
     created_at: datetime
+
+    @field_validator("created_at", mode="after")
+    @classmethod
+    def ensure_utc_bid_date(cls, v: datetime | None) -> datetime | None:
+        return _ensure_utc(v)
+
+
+class NegotiateRequest(BaseModel):
+    amount: float = Field(..., gt=0)
+
+
+class OfferRespondRequest(BaseModel):
+    action: Literal["accepted", "rejected"]
+
+
+class OfferOut(BaseModel):
+    id: str
+    item_id: str
+    buyer_id: str
+    buyer_username: str
+    amount: float
+    status: Literal["pending", "accepted", "rejected"]
+    created_at: datetime
+
+    @field_validator("created_at", mode="after")
+    @classmethod
+    def ensure_utc_offer_date(cls, v: datetime | None) -> datetime | None:
+        return _ensure_utc(v)

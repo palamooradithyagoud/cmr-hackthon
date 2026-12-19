@@ -81,6 +81,24 @@ class AppBid(Base):
     )
 
 
+class AppOffer(Base):
+    __tablename__ = "app_offers"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    item_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("app_items.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    buyer_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("app_users.id", ondelete="CASCADE"), nullable=False
+    )
+    buyer_username: Mapped[str] = mapped_column(String(60), nullable=False)
+    amount: Mapped[float] = mapped_column(Float, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
 def _build_engine():
     db_url = (settings.database_url or "").strip()
     if db_url.startswith("postgresql://"):
