@@ -33,8 +33,6 @@ import { AngadiChatsView } from "@/components/AngadiChatsView";
 
 type BottomTab = "home" | "ai" | "chats" | "profile";
 
-const FEATURED_SLOTS = Array.from({ length: 3 }, (_, i) => i);
-const POPULAR_SLOTS = Array.from({ length: 5 }, (_, i) => i);
 const SEARCH_TOPICS = ANGADI_CATEGORIES.map((c) => c.searchTerm);
 
 const DRAWER_MENU_ITEMS = [
@@ -615,22 +613,22 @@ export function AngadiHomeSkeleton() {
             </div>
           </section>
 
-          {/* Auction carousel boxes */}
-          <section className="pt-6">
-            <div className="flex items-center justify-between px-4">
-              <h2 className="text-[15px] font-semibold tracking-tight text-neutral-900">
-                Auction
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowAllAuctions((prev) => !prev)}
-                className="text-xs font-medium text-[#FF827D] transition hover:opacity-80"
-              >
-                {showAllAuctions ? "Show Row" : "View All"}
-              </button>
-            </div>
+          {/* Auction carousel (rendered only when live auctions exist) */}
+          {auctions.length > 0 && (
+            <section className="pt-6">
+              <div className="flex items-center justify-between px-4">
+                <h2 className="text-[15px] font-semibold tracking-tight text-neutral-900">
+                  Auction
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowAllAuctions((prev) => !prev)}
+                  className="text-xs font-medium text-[#FF827D] transition hover:opacity-80"
+                >
+                  {showAllAuctions ? "Show Row" : "View All"}
+                </button>
+              </div>
 
-            {auctions.length > 0 ? (
               <div
                 className={
                   showAllAuctions
@@ -681,34 +679,18 @@ export function AngadiHomeSkeleton() {
                   </article>
                 ))}
               </div>
-            ) : (
-              <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1">
-                {FEATURED_SLOTS.map((slot) => (
-                  <article key={slot} className="w-[228px] shrink-0">
-                    {/* Image placeholder box */}
-                    <div className="relative h-[122px] w-full rounded-2xl border border-dashed border-neutral-200 bg-neutral-100/90 p-2.5">
-                      <div className="h-5 w-16 rounded-md bg-white/90 shadow-2xs" />
-                    </div>
-                    {/* Title + subtitle placeholder boxes */}
-                    <div className="mt-2.5 space-y-1.5 px-0.5">
-                      <div className="h-3.5 w-40 rounded-full bg-neutral-200/90" />
-                      <div className="h-2.5 w-32 rounded-full bg-neutral-100" />
-                    </div>
-                  </article>
-                ))}
+            </section>
+          )}
+
+          {/* Popular direct-sale list (rendered only when live listings exist) */}
+          {popularItems.length > 0 && (
+            <section className="px-4 pt-6">
+              <div>
+                <h2 className="text-[15px] font-semibold tracking-tight text-neutral-900">
+                  Popular
+                </h2>
               </div>
-            )}
-          </section>
 
-          {/* Popular list item boxes */}
-          <section className="px-4 pt-6">
-            <div>
-              <h2 className="text-[15px] font-semibold tracking-tight text-neutral-900">
-                Popular
-              </h2>
-            </div>
-
-            {popularItems.length > 0 ? (
               <div className="mt-3 space-y-3">
                 {popularItems.map((item) => (
                   <article
@@ -750,39 +732,8 @@ export function AngadiHomeSkeleton() {
                   </article>
                 ))}
               </div>
-            ) : (
-              <div className="mt-3 space-y-3">
-                {POPULAR_SLOTS.map((slot) => (
-                  <article
-                    key={slot}
-                    className="flex gap-3 rounded-2xl border border-neutral-100 bg-white p-2.5 shadow-[0_2px_12px_rgba(15,23,42,0.04)]"
-                  >
-                    {/* Thumbnail placeholder box */}
-                    <div className="h-[88px] w-[88px] shrink-0 rounded-xl border border-dashed border-neutral-200 bg-neutral-100/90" />
-
-                    {/* Content boxes */}
-                    <div className="flex flex-1 flex-col justify-between py-0.5">
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="h-3.5 w-28 rounded-full bg-neutral-200/90" />
-                          <div className="h-2.5 w-8 rounded-full bg-neutral-100" />
-                        </div>
-                        <div className="mt-2 h-3 w-24 rounded-full bg-neutral-100" />
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <div className="h-3 w-3 rounded-full bg-neutral-200/80" />
-                          <div className="h-2.5 w-20 rounded-full bg-neutral-100" />
-                        </div>
-                        <div className="h-3.5 w-16 rounded-full bg-neutral-200/90" />
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
+            </section>
+          )}
         </div>
         </>
         )}
