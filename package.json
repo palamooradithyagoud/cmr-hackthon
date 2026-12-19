@@ -1,0 +1,21 @@
+{
+  "name": "circularos",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CircularOS — Give Every Resource Its Next Useful Life. Powered by Chitti.",
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace=@circularos/api",
+    "dev:fastapi": "cd apps/fastapi && uv run uvicorn app.main:app --host 0.0.0.0 --port 4000 --reload",
+    "dev:web": "npm run dev --workspace=@circularos/web",
+    "start": "npm run start --workspace=@circularos/api",
+    "migrate:deploy": "npm run prisma:migrate:deploy --workspace=@circularos/api",
+    "build": "npm run build --workspace=@circularos/shared && npm run build --workspace=@circularos/api && npm run build --workspace=@circularos/web",
+    "typecheck": "npm run typecheck --workspace=@circularos/shared && npm run typecheck --workspace=@circularos/api && npm run typecheck --workspace=@circularos/web",
+    "test": "npm run test --workspace=@circularos/api"
+  }
+}

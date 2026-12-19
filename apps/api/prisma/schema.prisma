@@ -1,0 +1,282 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  BUSINESS
+  COLLECTOR
+  MUNICIPAL
+  RESEARCHER
+  ADMIN
+}
+
+enum InvestigationState {
+  INTAKE
+  IDENTIFYING
+  CLARIFYING
+  RESEARCHING
+  EVALUATING
+  AWAITING_APPROVAL
+  EXECUTING
+  VERIFIED
+  FAILED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXECUTED
+}
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  passwordHash  String   @map("password_hash")
+  name          String
+  role          UserRole @default(USER)
+  locationLabel String?  @map("location_label")
+  lat           Float?
+  lng           Float?
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  items          Item[]
+  investigations Investigation[]
+  approvals      ApprovalRequest[]
+  listings       Listing[]
+
+  @@map("users")
+}
+
+model Item {
+  id             String   @id @default(cuid())
+  userId         String   @map("user_id")
+  title          String
+  category       String?
+  materialsJson  Json?    @map("materials_json")
+  conditionGrade String?  @map("condition_grade")
+  quantity       Int      @default(1)
+  hazardsJson    Json?    @map("hazards_json")
+  mediaUrls      String[] @default([]) @map("media_urls")
+  status         String   @default("ACTIVE")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  investigations Investigation[]
+
+  @@index([userId])
+  @@map("items")
+}
+
+model Investigation {
+  id                    String             @id @default(cuid())
+  itemId                String             @map("item_id")
+  userId                String             @map("user_id")
+  state                 InvestigationState @default(INTAKE)
+  visionFactsJson       Json?              @map("vision_facts_json")
+  assumptionsJson       Json?              @map("assumptions_json")
+  clarifyingQuestions   Json?              @map("clarifying_questions_json")
+  decisionRankingJson   Json?              @map("decision_ranking_json")
+  recommendedPathway    String?            @map("recommended_pathway")
+  confidenceScore       Float?             @map("confidence_score")
+  createdAt             DateTime           @default(now()) @map("created_at")
+  updatedAt             DateTime           @updatedAt @map("updated_at")
+
+  item      Item              @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentRuns AgentRun[]
+  approvals ApprovalRequest[]
+
+  @@index([userId])
+  @@index([itemId])
+  @@map("investigations")
+}
+
+model AgentRun {
+  id              String   @id @default(cuid())
+  investigationId String   @map("investigation_id")
+  stepName        String   @map("step_name")
+  status          String
+  inputJson       Json?    @map("input_json")
+  outputJson      Json?    @map("output_json")
+  citationsJson   Json?    @map("citations_json")
+  durationMs      Int?     @map("duration_ms")
+  errorMessage    String?  @map("error_message")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  investigation Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+
+  @@index([investigationId])
+  @@map("agent_runs")
+}
+
+model ApprovalRequest {
+  id              String         @id @default(cuid())
+  investigationId String         @map("investigation_id")
+  userId          String         @map("user_id")
+  actionType      String         @map("action_type")
+  payloadJson     Json           @map("payload_json")
+  status          ApprovalStatus @default(PENDING)
+  decidedAt       DateTime?      @map("decided_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+
+  investigation Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([investigationId])
+  @@map("approval_requests")
+}
+
+model StakeholderProfile {
+  id                 String   @id @default(cuid())
+  orgName            String   @map("org_name")
+  stakeholderType    String   @map("stakeholder_type")
+  acceptedMaterials  String[] @default([]) @map("accepted_materials")
+  serviceRadiusKm    Float    @default(25) @map("service_radius_km")
+  capacityKg         Float    @default(500) @map("capacity_kg")
+  availabilityStatus String   @default("AVAILABLE") @map("availability_status")
+  locationLabel      String   @map("location_label")
+  lat                Float
+  lng                Float
+  verified           Boolean  @default(true)
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@map("stakeholder_profiles")
+}
+
+model Listing {
+  id              String       @id @default(cuid())
+  itemId          String?      @map("item_id")
+  investigationId String?      @map("investigation_id")
+  sellerId        String       @map("seller_id")
+  listingType     String       @map("listing_type")
+  title           String
+  description     String
+  reservePrice    Float        @default(0) @map("reserve_price")
+  status          String       @default("ACTIVE")
+  expiresAt       DateTime?    @map("expires_at")
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  seller User         @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  bids   BidOrQuote[]
+
+  @@index([sellerId])
+  @@map("listings")
+}
+
+model BidOrQuote {
+  id               String   @id @default(cuid())
+  listingId        String   @map("listing_id")
+  bidderName       String   @map("bidder_name")
+  bidderType       String   @map("bidder_type")
+  amount           Float
+  transportCost    Float    @default(0) @map("transport_cost")
+  processingCost   Float    @default(0) @map("processing_cost")
+  netRecoveryValue Float    @map("net_recovery_value")
+  notes            String?
+  status           String   @default("PENDING")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([listingId])
+  @@map("bids_and_quotes")
+}
+
+model CollectionRequest {
+  id              String   @id @default(cuid())
+  itemId          String   @map("item_id")
+  investigationId String?  @map("investigation_id")
+  requesterId     String   @map("requester_id")
+  collectorName   String   @map("collector_name")
+  pickupLocation  String   @map("pickup_location")
+  scheduledWindow String   @map("scheduled_window")
+  status          String   @default("SCHEDULED")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  passport MaterialPassport?
+
+  @@index([requesterId])
+  @@index([investigationId])
+  @@map("collection_requests")
+}
+
+model MaterialPassport {
+  id                   String    @id @default(cuid())
+  passportCode         String    @unique @map("passport_code")
+  itemId               String    @map("item_id")
+  investigationId      String?   @map("investigation_id")
+  collectionRequestId  String?   @unique @map("collection_request_id")
+  originUserId         String    @map("origin_user_id")
+  compositionJson      Json      @map("composition_json")
+  conditionHistoryJson Json      @map("condition_history_json")
+  ownershipChainJson   Json      @map("ownership_chain_json")
+  recoveryOutcome      String?   @map("recovery_outcome")
+  verifiedAt           DateTime? @map("verified_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+
+  collectionRequest CollectionRequest?     @relation(fields: [collectionRequestId], references: [id], onDelete: SetNull)
+  evidences         VerificationEvidence[]
+
+  @@index([originUserId])
+  @@index([investigationId])
+  @@map("material_passports")
+}
+
+model VerificationEvidence {
+  id           String   @id @default(cuid())
+  passportId   String   @map("passport_id")
+  uploadedById String   @map("uploaded_by_id")
+  evidenceType String   @map("evidence_type")
+  fileUrl      String?  @map("file_url")
+  notes        String
+  verified     Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  passport MaterialPassport @relation(fields: [passportId], references: [id], onDelete: Cascade)
+
+  @@index([passportId])
+  @@map("verification_evidences")
+}
+
+model CivicIssue {
+  id            String   @id @default(cuid())
+  reporterId    String   @map("reporter_id")
+  issueType     String   @map("issue_type")
+  description   String
+  locationLabel String   @map("location_label")
+  lat           Float
+  lng           Float
+  status        String   @default("OPEN")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@map("civic_issues")
+}
+
+model BusinessDemand {
+  id               String   @id @default(cuid())
+  businessName     String   @map("business_name")
+  materialCategory String   @map("material_category")
+  quantityNeededKg Float    @map("quantity_needed_kg")
+  maxPricePerKg    Float    @default(0) @map("max_price_per_kg")
+  locationLabel    String   @map("location_label")
+  lat              Float
+  lng              Float
+  active           Boolean  @default(true)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([active])
+  @@map("business_demands")
+}
