@@ -20,6 +20,15 @@ class Settings(BaseSettings):
     whatsapp_service_url: str = "http://127.0.0.1:3001"
     whatsapp_bot_number: str = "917330602101"
     whatsapp_webhook_secret: str = "angadi-whatsapp-dev-secret"
+    supabase_url: str = ""
+    supabase_anon_key: str = ""
+    supabase_service_role_key: str = ""
+    supabase_storage_bucket: str = "item-images"
+    supabase_default_seller_id: str = ""
+    n8n_webhook_url: str = ""
+    n8n_webhook_header_name: str = "X-Webhook-Secret"
+    n8n_webhook_secret: str = ""
+    n8n_webhook_timeout_seconds: float = 10.0
 
     model_config = SettingsConfigDict(env_file=str(ENV_PATH), env_file_encoding="utf-8", extra="ignore")
 
