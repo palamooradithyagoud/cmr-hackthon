@@ -3,13 +3,32 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+import anyio
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser, get_current_user, get_optional_user
 from app.config import settings
 from app.db import AppBid, AppChatMessage, AppItem, AppNotification, AppOffer, get_db
+from app.services.n8n_automation import (
+    insert_sell_item_in_supabase,
+    is_n8n_configured,
+    is_supabase_publish_configured,
+    is_supabase_storage_configured,
+    trigger_n8n_published_webhook,
+    upload_image_to_supabase_storage,
+)
 from app.services.realtime import push_chat_message, push_notification
 from app.schemas import (
     BidOut,
@@ -60,6 +79,7 @@ def resolve_expired_auctions(db: Session) -> None:
 
 @router.post("", response_model=ItemOut, status_code=status.HTTP_201_CREATED)
 async def create_sell_item(
+    background_tasks: BackgroundTasks,
     title: str = Form(..., min_length=2, max_length=120),
     description: str = Form(..., min_length=5, max_length=1000),
     category: str = Form("General"),
@@ -90,20 +110,55 @@ async def create_sell_item(
 
     public_url = f"{settings.backend_public_url.rstrip('/')}/uploads/{user.id}/{filename}"
     now = datetime.now(timezone.utc)
+    auction_ends_at = now + timedelta(hours=24)
+    clean_title = title.strip()
+    clean_description = description.strip()
+    clean_category = category.strip() or "General"
+    rounded_price = round(base_price, 2)
+
+    if is_supabase_storage_configured():
+        supabase_image_url = await anyio.to_thread.run_sync(
+            upload_image_to_supabase_storage,
+            user.id,
+            filename,
+            raw_bytes,
+            image.content_type,
+        )
+        if supabase_image_url:
+            public_url = supabase_image_url
+
+    supabase_item_id: str | None = None
+    if is_supabase_publish_configured():
+        supabase_item_id = await anyio.to_thread.run_sync(
+            lambda: insert_sell_item_in_supabase(
+                title=clean_title,
+                description=clean_description,
+                category=clean_category,
+                image_url=public_url,
+                base_price=rounded_price,
+                status=listing_type,
+                auction_ends_at=auction_ends_at,
+            )
+        )
 
     item = AppItem(
+        id=supabase_item_id or str(uuid4()),
         seller_id=user.id,
-        title=title.strip(),
-        description=description.strip(),
-        category=category.strip() or "General",
+        title=clean_title,
+        description=clean_description,
+        category=clean_category,
         image_url=public_url,
-        base_price=round(base_price, 2),
+        base_price=rounded_price,
         status=listing_type,
-        auction_ends_at=now + timedelta(hours=24),
+        auction_ends_at=auction_ends_at,
     )
     db.add(item)
     db.commit()
     db.refresh(item)
+
+    if supabase_item_id and is_n8n_configured():
+        background_tasks.add_task(trigger_n8n_published_webhook, listing_type, supabase_item_id)
+
     return item
 
 

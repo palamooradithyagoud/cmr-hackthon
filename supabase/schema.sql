@@ -43,8 +43,16 @@ create table if not exists public.sell_items (
   status text not null default 'auction' check (status in ('auction', 'sold', 'direct_sale', 'cancelled')),
   auction_ends_at timestamptz not null default (now() + interval '24 hours'),
   sold_at timestamptz,
+  whatsapp_notified boolean not null default false,
   created_at timestamptz not null default now()
 );
+
+-- Ensure existing tables also have the column and service_role access for backend + n8n:
+alter table public.sell_items
+  add column if not exists whatsapp_notified boolean not null default false;
+
+grant select, insert, update on public.sell_items to service_role;
+grant select on public.profiles to service_role;
 
 create index if not exists idx_sell_items_seller on public.sell_items(seller_id);
 create index if not exists idx_sell_items_status on public.sell_items(status);
