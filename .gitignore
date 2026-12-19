@@ -4,23 +4,29 @@
 .env.*.local
 backend/.env
 frontend/.env.local
+*.pem
 
 # Python
 .venv/
 __pycache__/
 *.pyc
 *.db
+.pytest_cache/
 backend/uploads/
+uploads/
 
-# Node / Next.js
+# Node / Next.js / Vite
 node_modules/
 frontend/node_modules/
+dist/
+build/
+coverage/
 frontend/.next/
 frontend/out/
 frontend/build/
 .next/
 *.tsbuildinfo
 frontend/next-env.d.ts
+*.log
 npm-debug.log*
 .DS_Store
-*.pem
