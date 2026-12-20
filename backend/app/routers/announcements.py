@@ -332,7 +332,17 @@ async def create_pledge(
     db.refresh(pledge)
 
     if is_n8n_pledge_configured():
-        target_wa = normalize_whatsapp_digits(announcement.whatsapp_number or announcement.phone)
+        candidates = (
+            announcement.whatsapp_number,
+            announcement.phone,
+            announcement.business_name,
+        )
+        target_wa = ""
+        for raw_candidate in candidates:
+            digits = normalize_whatsapp_digits(raw_candidate)
+            if 10 <= len(digits) <= 15:
+                target_wa = digits
+                break
         if target_wa:
             webhook_payload = {
                 "event": "business_request_pledge",
@@ -346,7 +356,7 @@ async def create_pledge(
                 "business_name": announcement.business_name,
                 "business_contact_name": announcement.contact_name,
                 "business_whatsapp": target_wa,
-                "business_phone": normalize_whatsapp_digits(announcement.phone),
+                "business_phone": normalize_whatsapp_digits(announcement.phone) or target_wa,
                 "business_locality": announcement.locality,
                 "seller_id": user.id,
                 "seller_name": pledge.contributor_name,
