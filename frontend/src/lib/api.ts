@@ -750,8 +750,13 @@ export async function markNotificationRead(
 
 export function getNotificationStreamUrl(token: string): string {
   const publicApiUrl = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
+  const isLocalBackendUrl = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(publicApiUrl);
+  const isHttpsPage =
+    typeof window !== "undefined" && window.location.protocol === "https:";
   const streamBase =
-    typeof window !== "undefined" && publicApiUrl ? publicApiUrl : getApiBaseUrl();
+    typeof window !== "undefined" && publicApiUrl && !(isHttpsPage && isLocalBackendUrl)
+      ? publicApiUrl
+      : getApiBaseUrl();
   return `${streamBase}/api/notifications/stream?token=${encodeURIComponent(token)}`;
 }
 

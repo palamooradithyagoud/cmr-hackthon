@@ -171,8 +171,14 @@ async def create_sell_item(
     db.commit()
     db.refresh(item)
 
-    if supabase_item_id and is_n8n_configured():
-        background_tasks.add_task(trigger_n8n_published_webhook, listing_type, supabase_item_id)
+    if is_n8n_configured():
+        if supabase_item_id:
+            background_tasks.add_task(trigger_n8n_published_webhook, listing_type, supabase_item_id)
+        else:
+            print(
+                f"[n8n] Skipping published webhook for item {item.id}: Supabase sell_items insert did not return an ID.",
+                flush=True,
+            )
 
     if is_serverpod_configured():
         background_tasks.add_task(sync_listing_async, build_listing_payload(item))

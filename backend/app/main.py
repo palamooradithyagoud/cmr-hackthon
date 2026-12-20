@@ -14,6 +14,11 @@ from app.routers.auth import router as auth_router
 from app.routers.items import router as items_router
 from app.routers.notifications import router as notifications_router
 from app.routers.repair import router as repair_router
+from app.services.n8n_automation import (
+    is_n8n_configured,
+    is_n8n_pledge_configured,
+    is_supabase_storage_configured,
+)
 from app.services.serverpod_db import dispose_serverpod_engine, is_serverpod_configured
 from app.services.serverpod_sync import sync_initial_backfill_async
 
@@ -44,6 +49,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -60,4 +66,10 @@ app.include_router(notifications_router)
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "n8n_publish_ready": is_n8n_configured(),
+        "n8n_pledge_ready": is_n8n_pledge_configured(),
+        "supabase_storage_ready": is_supabase_storage_configured(),
+        "serverpod_ready": is_serverpod_configured(),
+    }
