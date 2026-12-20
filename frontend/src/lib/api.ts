@@ -749,7 +749,10 @@ export async function markNotificationRead(
 }
 
 export function getNotificationStreamUrl(token: string): string {
-  return `${getApiBaseUrl()}/api/notifications/stream?token=${encodeURIComponent(token)}`;
+  const publicApiUrl = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
+  const streamBase =
+    typeof window !== "undefined" && publicApiUrl ? publicApiUrl : getApiBaseUrl();
+  return `${streamBase}/api/notifications/stream?token=${encodeURIComponent(token)}`;
 }
 
 export async function fetchChatThreads(
