@@ -225,6 +225,26 @@ class AppPledge(Base):
     )
 
 
+class AppServerpodOutbox(Base):
+    __tablename__ = "app_serverpod_outbox"
+    __table_args__ = (
+        UniqueConstraint("entity_type", "source_id", name="uq_serverpod_outbox_entity_source"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    entity_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
 def _build_engine():
     db_url = (settings.database_url or "").strip()
     if db_url.startswith("postgresql://"):

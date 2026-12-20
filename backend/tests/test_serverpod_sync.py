@@ -5,10 +5,11 @@ from unittest.mock import patch
 import uuid
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.exc import ProgrammingError
 
 from app.config import settings
-from app.db import AppBid, AppItem
+from app.db import AppBid, AppItem, AppServerpodOutbox, SessionLocal, init_db
 from app.main import app
 from app.services.serverpod_db import (
     check_serverpod_connection,
@@ -21,7 +22,10 @@ from app.services.serverpod_sync import (
     backfill_marketplace_sync,
     build_bid_payload,
     build_listing_payload,
+    clear_outbox_entry,
     delete_listing_sync,
+    flush_serverpod_outbox,
+    sync_listing_async,
     sync_metrics,
     upsert_bid_and_listing_sync,
     upsert_listing_sync,
@@ -223,4 +227,90 @@ def test_async_retry_and_primary_app_resilience_when_serverpod_down(monkeypatch)
 
     monkeypatch.setattr(settings, "serverpod_database_url", "")
     dispose_serverpod_engine()
-    assert backfill_marketplace_sync() == {"listings": 0, "bids": 0}
+    assert backfill_marketplace_sync() == {"listings": 0, "bids": 0, "replayed": 0}
+
+
+def test_smart_retry_fails_fast_on_programming_error_and_replays_outbox(monkeypatch):
+    init_db()
+    monkeypatch.setattr(
+        settings,
+        "serverpod_database_url",
+        "postgresql://postgres:npg_secret@nonexistent-host.invalid:5432/angadi_cloud",
+    )
+    monkeypatch.setattr(settings, "serverpod_sync_enabled", True)
+    monkeypatch.setattr(settings, "serverpod_sync_retry_base_seconds", 0.0)
+
+    # 1. Permanent SQL error must fail fast on attempt 1 without retrying
+    perm_attempts = {"count": 0}
+
+    def permanent_failure():
+        perm_attempts["count"] += 1
+        raise ProgrammingError("SELECT 1", {}, Exception("relation angadi_product_listings does not exist"))
+
+    ok = asyncio.run(
+        _run_with_retries(
+            "perm_err",
+            permanent_failure,
+            max_retries=3,
+            base_delay_seconds=0.0,
+        )
+    )
+    assert ok is False
+    assert perm_attempts["count"] == 1
+
+    # 2. Failed listing sync writes to AppServerpodOutbox, coalesces, and replays on recovery
+    now = datetime.now(timezone.utc)
+    source_id = f"outbox-item-{uuid.uuid4().hex[:8]}"
+    item = AppItem(
+        id=source_id,
+        seller_id="seller-outbox-ref",
+        title="Outbox Steel Batch",
+        description="Replay verification item",
+        category="Metal & Scrap",
+        condition="Good",
+        is_negotiable=True,
+        image_url="/uploads/outbox.png",
+        base_price=4200.0,
+        bid_count=0,
+        status="direct_sale",
+        auction_ends_at=now + timedelta(hours=24),
+        created_at=now,
+    )
+    payload = build_listing_payload(item)
+    clear_outbox_entry("listing", source_id)
+
+    with patch("app.services.serverpod_sync.upsert_listing_sync", side_effect=OSError("temporary outage")):
+        assert asyncio.run(sync_listing_async(payload)) is False
+
+    # Updating again while down coalesces into the single outbox row
+    item.base_price = 4500.0
+    updated_payload = build_listing_payload(item)
+    with patch("app.services.serverpod_sync.upsert_listing_sync", side_effect=OSError("temporary outage")):
+        assert asyncio.run(sync_listing_async(updated_payload)) is False
+
+    with SessionLocal() as db:
+        rows = db.scalars(
+            select(AppServerpodOutbox).where(
+                AppServerpodOutbox.entity_type == "listing",
+                AppServerpodOutbox.source_id == source_id,
+            )
+        ).all()
+        assert len(rows) == 1
+        assert rows[0].attempts >= 2
+
+    mirror = _make_serverpod_sqlite_mirror()
+    replayed = flush_serverpod_outbox(engine=mirror)
+    assert replayed >= 1
+
+    with mirror.connect() as conn:
+        price = conn.execute(
+            text('SELECT "basePrice" FROM "angadi_product_listings" WHERE "sourceId" = :sid'),
+            {"sid": source_id},
+        ).scalar()
+        assert price == 4500.0
+
+    with SessionLocal() as db:
+        remaining = db.scalars(
+            select(AppServerpodOutbox).where(AppServerpodOutbox.source_id == source_id)
+        ).all()
+        assert len(remaining) == 0
