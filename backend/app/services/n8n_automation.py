@@ -68,6 +68,7 @@ def upload_image_to_supabase_storage(
     upload_url = f"{base_url}/storage/v1/object/{quote(bucket, safe='')}/{quote(object_path, safe='/')}"
     headers = _supabase_headers(content_type=content_type)
     headers["x-upsert"] = "true"
+    headers["cache-control"] = "31536000"
 
     try:
         with httpx.Client(timeout=settings.n8n_webhook_timeout_seconds) as client:

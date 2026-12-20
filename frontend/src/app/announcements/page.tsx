@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   type AnnouncementRecord,
@@ -10,8 +10,10 @@ import {
   type PledgeRecord,
   withdrawPledge,
 } from "@/lib/api";
+import { readHomeFeedCache } from "@/lib/feedCache";
 import { formatOfferedRate } from "@/lib/formatters";
 import { getSession } from "@/lib/auth";
+import { CachedImg } from "@/components/CachedImg";
 
 export default function AnnouncementsFeedPage() {
   const router = useRouter();
@@ -36,8 +38,17 @@ export default function AnnouncementsFeedPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  useLayoutEffect(() => {
+    const cached = readHomeFeedCache();
+    if (cached?.announcements?.length) {
+      setAnnouncements(cached.announcements);
+    }
+  }, []);
+
   const loadData = useCallback(async (accessToken: string) => {
-    setLoadingList(true);
+    if (!readHomeFeedCache()?.announcements?.length) {
+      setLoadingList(true);
+    }
     try {
       const [openList, pledges] = await Promise.all([
         fetchOpenAnnouncements("All", ""),
@@ -286,7 +297,7 @@ export default function AnnouncementsFeedPage() {
                     </div>
 
                     {ann.image_url && (
-                      <img
+                      <CachedImg
                         src={ann.image_url}
                         alt={ann.title}
                         className="mt-2.5 h-36 w-full rounded-xl object-cover"
@@ -504,7 +515,7 @@ export default function AnnouncementsFeedPage() {
                   </span>
                 </div>
                 {pledge.photo_url && (
-                  <img
+                  <CachedImg
                     src={pledge.photo_url}
                     alt="Material"
                     className="mt-2 h-28 w-full rounded-xl object-cover"

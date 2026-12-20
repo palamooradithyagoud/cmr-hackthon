@@ -1,6 +1,7 @@
 export const LOGO_WIDTH = 858;
 export const LOGO_HEIGHT = 758;
-export const INTRO_DURATION = 3.45;
+const ANIM_REF_DURATION = 3.45;
+export const INTRO_DURATION = 1.65;
 
 export type EasingName = "linear" | "easeIn" | "easeOut" | "easeInOut";
 export type EasingCurve = EasingName | [number, number, number, number];
@@ -34,7 +35,7 @@ export interface GroupTrack<T = number> {
 }
 
 const t = (seconds: number): number =>
-  Number((seconds / INTRO_DURATION).toFixed(6));
+  Number((seconds / ANIM_REF_DURATION).toFixed(6));
 
 /**
  * Applies viewport-cover boost to expanded keyframes while preserving the
@@ -149,7 +150,7 @@ export const GROUP_TIMELINES: {
 };
 
 export const DOCK_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
-export const BRAND_REVEAL_TIME = 1.05;
-export const BRAND_SETTLED_TIME = 1.5;
-export const DOCK_START_TIME = 2.55;
+export const BRAND_REVEAL_TIME = 0.5;
+export const BRAND_SETTLED_TIME = 0.72;
+export const DOCK_START_TIME = 1.22;
 export const DOCK_END_TIME = INTRO_DURATION;

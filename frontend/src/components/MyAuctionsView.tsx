@@ -16,6 +16,7 @@ import {
 } from "@/lib/api";
 import { getSession, type AuthSession } from "@/lib/auth";
 import { formatInr, formatTimeRemaining } from "@/lib/formatters";
+import { CachedImg } from "@/components/CachedImg";
 
 type Tab = "auctions" | "sale" | "bids";
 
@@ -343,8 +344,7 @@ export function MyAuctionsView() {
                   onClick={() => router.push(`/auction/${item.id}`)}
                   className="flex cursor-pointer gap-3"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <CachedImg
                     src={item.image_url}
                     alt={item.title}
                     className="h-20 w-20 shrink-0 rounded-xl border border-neutral-100 bg-neutral-100 object-cover"

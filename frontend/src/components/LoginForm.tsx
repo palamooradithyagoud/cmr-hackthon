@@ -16,6 +16,7 @@ import {
   verifySignupOtp,
 } from "@/lib/api";
 import { saveSession } from "@/lib/auth";
+import { prefetchHomeFeed } from "@/lib/feedCache";
 import { DOCK_EASE } from "@/lib/logoAnimationSpec";
 
 export type AuthMode = "choice" | "login" | "signup";
@@ -116,19 +117,14 @@ export function LoginForm({ visible, onModeChange }: LoginFormProps) {
     setSubmitting(true);
 
     if (mode === "login") {
-      const minDelay = new Promise<void>((resolve) =>
-        window.setTimeout(resolve, 900)
-      );
       try {
-        const [res] = await Promise.all([
-          loginWithUsername(
-            trimmedMobile.slice(0, 60),
-            isBusiness ? "business" : "user",
-            password
-          ),
-          minDelay,
-        ]);
+        const res = await loginWithUsername(
+          trimmedMobile.slice(0, 60),
+          isBusiness ? "business" : "user",
+          password
+        );
         saveSession(res.access_token, res.user);
+        if (!isBusiness) void prefetchHomeFeed();
         router.push(isBusiness ? "/business" : "/users");
       } catch (err) {
         setSubmitting(false);

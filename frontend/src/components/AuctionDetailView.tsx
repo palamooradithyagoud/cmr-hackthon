@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -8,6 +8,7 @@ import {
   fetchActiveAuctions,
   fetchDirectSaleItems,
   fetchItemBids,
+  fetchItemById,
   fetchItemOffers,
   fetchMyBids,
   fetchMyListings,
@@ -23,7 +24,9 @@ import {
   type SellItem,
 } from "@/lib/api";
 import { getSession, saveSession, type AuthSession } from "@/lib/auth";
+import { getCachedItemById } from "@/lib/feedCache";
 import { formatInr, formatTimeRemaining } from "@/lib/formatters";
+import { CachedImg } from "@/components/CachedImg";
 
 export function AuctionDetailView({ itemId }: { itemId: string }) {
   const router = useRouter();
@@ -52,15 +55,21 @@ export function AuctionDetailView({ itemId }: { itemId: string }) {
 
   const loadItemAndBids = useCallback(
     async (activeSession: AuthSession | null) => {
-      setLoading(true);
+      const hasCached = Boolean(getCachedItemById(itemId));
+      if (!hasCached) setLoading(true);
       setError(null);
       try {
-        const [auctions, directSales, itemBids, itemOffers, myListings, myBids] =
-          await Promise.all([
+        const [directItem, itemBids, itemOffers] = await Promise.all([
+          fetchItemById(itemId).catch(() => null),
+          fetchItemBids(itemId).catch(() => [] as BidRecord[]),
+          fetchItemOffers(itemId).catch(() => [] as OfferRecord[]),
+        ]);
+
+        let found = directItem;
+        if (!found) {
+          const [auctions, directSales, myListings, myBids] = await Promise.all([
             fetchActiveAuctions(),
             fetchDirectSaleItems(),
-            fetchItemBids(itemId).catch(() => [] as BidRecord[]),
-            fetchItemOffers(itemId).catch(() => [] as OfferRecord[]),
             activeSession?.token
               ? fetchMyListings(activeSession.token).catch(() => [] as SellItem[])
               : Promise.resolve([] as SellItem[]),
@@ -68,9 +77,10 @@ export function AuctionDetailView({ itemId }: { itemId: string }) {
               ? fetchMyBids(activeSession.token).catch(() => [] as SellItem[])
               : Promise.resolve([] as SellItem[]),
           ]);
+          const all = [...auctions, ...directSales, ...myListings, ...myBids];
+          found = all.find((x) => x.id === itemId) ?? null;
+        }
 
-        const all = [...auctions, ...directSales, ...myListings, ...myBids];
-        const found = all.find((x) => x.id === itemId) ?? null;
         setItem(found);
         setBids(itemBids);
         setOffers(itemOffers);
@@ -92,6 +102,19 @@ export function AuctionDetailView({ itemId }: { itemId: string }) {
     },
     [itemId]
   );
+
+  useLayoutEffect(() => {
+    const cached = getCachedItemById(itemId);
+    if (cached) {
+      setItem(cached);
+      const minBid =
+        cached.current_highest_bid !== null
+          ? cached.current_highest_bid + 100
+          : cached.base_price;
+      setBidAmount(String(minBid));
+      setLoading(false);
+    }
+  }, [itemId]);
 
   useEffect(() => {
     const active = getSession();
@@ -349,8 +372,7 @@ export function AuctionDetailView({ itemId }: { itemId: string }) {
             }}
             className="group relative cursor-zoom-in overflow-hidden rounded-2xl border border-neutral-200/80 bg-neutral-50"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            <CachedImg
               src={item.image_url}
               alt={item.title}
               className="h-64 w-full object-contain"
@@ -859,8 +881,7 @@ export function AuctionDetailView({ itemId }: { itemId: string }) {
               }}
               className="flex flex-1 touch-none items-center justify-center overflow-hidden p-4"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <CachedImg
                 src={item.image_url}
                 alt={item.title}
                 draggable={false}

@@ -15,6 +15,7 @@ import {
 } from "@/lib/api";
 import { getSession, type AuthSession } from "@/lib/auth";
 import { formatInr } from "@/lib/formatters";
+import { CachedImg } from "@/components/CachedImg";
 
 function formatShortTime(iso: string): string {
   const date = new Date(iso);
@@ -315,8 +316,7 @@ export function AngadiChatsView({
           {/* Compact Product Summary Bar */}
           {detail && (
             <div className="mt-2 flex items-center gap-2.5 rounded-xl border border-neutral-200/70 bg-neutral-50 px-2.5 py-1.5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <CachedImg
                 src={detail.item.image_url}
                 alt={detail.item.title}
                 className="h-9 w-9 shrink-0 rounded-lg object-cover"
@@ -623,8 +623,7 @@ export function AngadiChatsView({
                 className="flex w-full items-center gap-3 rounded-2xl border border-neutral-200/75 bg-white p-2.5 text-left shadow-[0_2px_10px_rgba(15,23,42,0.03)] transition hover:border-neutral-300 active:scale-[0.99]"
               >
                 <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-neutral-100">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <CachedImg
                     src={t.item_image_url}
                     alt={t.item_title}
                     className="h-full w-full object-cover"

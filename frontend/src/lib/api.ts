@@ -250,6 +250,13 @@ export async function fetchDirectSaleItems(
   return data.map(normalizeSellItem);
 }
 
+export async function fetchItemById(itemId: string): Promise<SellItem> {
+  const res = await fetch(`${getApiBaseUrl()}/api/items/${itemId}`);
+  if (!res.ok) throw new Error(await parseError(res));
+  const data: SellItem = await res.json();
+  return normalizeSellItem(data);
+}
+
 export async function fetchMyBids(token: string): Promise<SellItem[]> {
   const res = await fetch(`${getApiBaseUrl()}/api/items/my-bids`, {
     headers: { Authorization: `Bearer ${token}` },

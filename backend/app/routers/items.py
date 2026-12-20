@@ -457,6 +457,24 @@ def buy_direct_sale_item(
     return item
 
 
+@router.get("/{item_id}", response_model=ItemOut)
+def get_item_detail(
+    item_id: str,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    item = db.get(AppItem, item_id)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
+    ends_at = item.auction_ends_at
+    if ends_at is not None and ends_at.tzinfo is None:
+        ends_at = ends_at.replace(tzinfo=timezone.utc)
+    if item.status == "auction" and ends_at is not None and ends_at <= datetime.now(timezone.utc):
+        resolve_expired_auctions(db, background_tasks)
+        db.refresh(item)
+    return item
+
+
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_item(
     item_id: str,

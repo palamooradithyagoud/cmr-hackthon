@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AnimatePresence,
@@ -25,6 +25,7 @@ import {
   type AppNotificationRecord,
   type SellItem,
 } from "@/lib/api";
+import { readHomeFeedCache, writeHomeFeedCache } from "@/lib/feedCache";
 import {
   clearSession,
   getSession,
@@ -40,6 +41,7 @@ import {
 } from "@/components/CategoryIcons";
 import { AngadiAiView } from "@/components/AngadiAiView";
 import { AngadiChatsView } from "@/components/AngadiChatsView";
+import { CachedImg } from "@/components/CachedImg";
 
 type BottomTab = "home" | "ai" | "chats" | "profile";
 
@@ -109,9 +111,14 @@ export function AngadiHomeSkeleton() {
   const router = useRouter();
   const prefersReducedMotion = useReducedMotion();
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
-  const [auctions, setAuctions] = useState<SellItem[]>([]);
-  const [popularItems, setPopularItems] = useState<SellItem[]>([]);
+  const [allAuctions, setAllAuctions] = useState<SellItem[]>([]);
+  const [allDirectItems, setAllDirectItems] = useState<SellItem[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementRecord[]>([]);
+  const [searchResults, setSearchResults] = useState<{
+    auctions: SellItem[];
+    directItems: SellItem[];
+    announcements: AnnouncementRecord[];
+  } | null>(null);
   const [showAllAuctions, setShowAllAuctions] = useState(false);
   const [activeTab, setActiveTab] = useState<BottomTab>("home");
   const [profileOpen, setProfileOpen] = useState(false);
@@ -241,43 +248,97 @@ export function AngadiHomeSkeleton() {
     };
   }, [authToken]);
 
+  useLayoutEffect(() => {
+    const cached = readHomeFeedCache();
+    if (cached) {
+      setAllAuctions(cached.auctions);
+      setAllDirectItems(cached.directItems);
+      setAnnouncements(cached.announcements);
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
+    const trimmed = searchQuery.trim();
 
+    if (!trimmed) {
+      setSearchResults(null);
+      Promise.all([
+        fetchActiveAuctions().catch(() => null),
+        fetchDirectSaleItems().catch(() => null),
+        fetchOpenAnnouncements().catch(() => null),
+      ]).then(([liveAuctions, directItems, openAnnouncements]) => {
+        if (cancelled) return;
+        const cached = readHomeFeedCache();
+        const nextAuctions = liveAuctions ?? cached?.auctions ?? [];
+        const nextDirect = directItems ?? cached?.directItems ?? [];
+        const nextAnnouncements = openAnnouncements ?? cached?.announcements ?? [];
+        setAllAuctions(nextAuctions);
+        setAllDirectItems(nextDirect);
+        setAnnouncements(nextAnnouncements);
+        if (liveAuctions && directItems && openAnnouncements) {
+          writeHomeFeedCache(liveAuctions, directItems, openAnnouncements);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const timer = window.setTimeout(() => {
+      Promise.all([
+        fetchActiveAuctions(undefined, trimmed).catch(() => [] as SellItem[]),
+        fetchDirectSaleItems(undefined, trimmed).catch(() => [] as SellItem[]),
+        fetchOpenAnnouncements(undefined, trimmed).catch(
+          () => [] as AnnouncementRecord[]
+        ),
+      ]).then(([liveAuctions, directItems, openAnnouncements]) => {
+        if (cancelled) return;
+        setSearchResults({
+          auctions: liveAuctions,
+          directItems,
+          announcements: openAnnouncements,
+        });
+      });
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
+  const { auctions, popularItems, visibleAnnouncements } = useMemo(() => {
     const matchesSelectedCategory = (itemCat: string) => {
       if (!selectedCategory || selectedCategory === "general") return true;
       const norm = itemCat.toLowerCase();
       if (selectedCategory === "metal-scrap") return norm.includes("metal");
       if (selectedCategory === "papers-books") return norm.includes("paper");
-      return norm === selectedCategory.toLowerCase() ||
+      return (
+        norm === selectedCategory.toLowerCase() ||
         norm ===
-          (ANGADI_CATEGORIES.find((c) => c.id === selectedCategory)?.label.toLowerCase() ?? "");
+          (ANGADI_CATEGORIES.find((c) => c.id === selectedCategory)?.label.toLowerCase() ??
+            "")
+      );
     };
 
-    Promise.all([
-      fetchActiveAuctions(undefined, searchQuery).catch(() => [] as SellItem[]),
-      fetchDirectSaleItems(undefined, searchQuery).catch(() => [] as SellItem[]),
-      fetchOpenAnnouncements(undefined, searchQuery).catch(
-        () => [] as AnnouncementRecord[]
+    const sourceAuctions = searchResults ? searchResults.auctions : allAuctions;
+    const sourceDirect = searchResults ? searchResults.directItems : allDirectItems;
+    const sourceAnnouncements = searchResults
+      ? searchResults.announcements
+      : announcements;
+
+    return {
+      auctions: sourceAuctions.filter((item) =>
+        matchesSelectedCategory(item.category)
       ),
-    ]).then(([liveAuctions, directItems, openAnnouncements]) => {
-      if (cancelled) return;
-      setAnnouncements(openAnnouncements);
-      const filteredAuctions = liveAuctions.filter((item) =>
-        matchesSelectedCategory(item.category)
-      );
-      const filteredDirect = directItems.filter((item) =>
-        matchesSelectedCategory(item.category)
-      );
-      setAuctions(filteredAuctions);
       // Auctions belong strictly in the Auction section; Popular only shows direct-sale items.
-      setPopularItems(filteredDirect);
-    });
-
-    return () => {
-      cancelled = true;
+      popularItems: sourceDirect.filter((item) =>
+        matchesSelectedCategory(item.category)
+      ),
+      visibleAnnouncements: sourceAnnouncements,
     };
-  }, [selectedCategory, searchQuery]);
+  }, [allAuctions, allDirectItems, announcements, searchResults, selectedCategory]);
 
   useEffect(() => {
     if (!profileOpen && !createMenuOpen && !notifOpen) return;
@@ -527,7 +588,7 @@ export function AngadiHomeSkeleton() {
               : "min-h-dvh overflow-x-clip pb-28"
         }`}
       >
-        {activeTab === "ai" ? (
+        {activeTab === "ai" && (
           <AngadiAiView
             onBack={() => {
               if (typeof window !== "undefined" && window.location.search) {
@@ -536,7 +597,8 @@ export function AngadiHomeSkeleton() {
               setActiveTab("home");
             }}
           />
-        ) : activeTab === "chats" ? (
+        )}
+        {activeTab === "chats" && (
           <AngadiChatsView
             initialItemId={chatTarget?.itemId ?? null}
             initialBuyerId={chatTarget?.buyerId ?? null}
@@ -549,8 +611,12 @@ export function AngadiHomeSkeleton() {
               setActiveTab("home");
             }}
           />
-        ) : (
-        <>
+        )}
+        <div
+          className={
+            activeTab === "ai" || activeTab === "chats" ? "hidden" : ""
+          }
+        >
         {/* Sticky frosted navbar pinned across the entire page scroll */}
         <header
           className={`sticky top-0 z-30 flex h-14 items-center justify-between px-4 transition-all duration-200 ${
@@ -840,8 +906,7 @@ export function AngadiHomeSkeleton() {
                     }
                   >
                     <div className="relative h-[122px] w-full overflow-hidden rounded-2xl border border-neutral-100 bg-neutral-100">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
+                      <CachedImg
                         src={item.image_url}
                         alt={item.title}
                         className="h-full w-full object-cover"
@@ -891,8 +956,7 @@ export function AngadiHomeSkeleton() {
                     onClick={() => router.push(`/auction/${item.id}`)}
                     className="flex cursor-pointer gap-3 rounded-2xl border border-neutral-100 bg-white p-2.5 shadow-[0_2px_12px_rgba(15,23,42,0.04)] transition hover:border-neutral-200"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <CachedImg
                       src={item.image_url}
                       alt={item.title}
                       className="h-[88px] w-[88px] shrink-0 rounded-xl border border-neutral-100 bg-neutral-100 object-cover"
@@ -929,7 +993,7 @@ export function AngadiHomeSkeleton() {
           )}
 
           {/* Business Announcements section (rendered cleanly with px-4 alignment) */}
-          {announcements.length > 0 && (
+          {visibleAnnouncements.length > 0 && (
             <section className="px-4 pt-6">
               <div className="flex items-center justify-between">
                 <h2 className="text-[15px] font-semibold tracking-tight text-neutral-900">
@@ -945,7 +1009,7 @@ export function AngadiHomeSkeleton() {
               </div>
 
               <div className="mt-3 space-y-2.5">
-                {announcements.slice(0, 3).map((ann) => (
+                {visibleAnnouncements.slice(0, 3).map((ann) => (
                   <article
                     key={ann.id}
                     onClick={() => router.push("/announcements")}
@@ -973,8 +1037,7 @@ export function AngadiHomeSkeleton() {
             </section>
           )}
         </div>
-        </>
-        )}
+        </div>
       </motion.div>
 
       {/* Floating Bottom Navigation Bar: pinned to viewport bottom, moves & scales with the white screen */}

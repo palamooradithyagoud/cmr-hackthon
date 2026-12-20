@@ -1,15 +1,36 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
 import { AnimatedLogoMark } from "@/components/AnimatedLogoMark";
 import { type AuthMode, LoginForm } from "@/components/LoginForm";
+import { getSession } from "@/lib/auth";
+import { prefetchHomeFeed } from "@/lib/feedCache";
 import { DOCK_EASE } from "@/lib/logoAnimationSpec";
 
 export function AngadiAuthScreen() {
+  const router = useRouter();
   const [dockedBottom, setDockedBottom] = useState(338);
   const [introComplete, setIntroComplete] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("choice");
+  const [redirecting, setRedirecting] = useState(false);
+
+  useEffect(() => {
+    const existing = getSession();
+    if (existing?.token) {
+      setRedirecting(true);
+      if (existing.user.role === "business") {
+        router.replace("/business");
+      } else {
+        void prefetchHomeFeed();
+        router.replace("/users");
+      }
+      return;
+    }
+    router.prefetch("/users");
+    void prefetchHomeFeed();
+  }, [router]);
 
   const handleDockedBottomChange = useCallback((bottomPx: number) => {
     setDockedBottom(bottomPx);
@@ -18,6 +39,10 @@ export function AngadiAuthScreen() {
   const handleIntroComplete = useCallback(() => {
     setIntroComplete(true);
   }, []);
+
+  if (redirecting) {
+    return <main className="min-h-dvh w-full bg-white" />;
+  }
 
   return (
     <main
