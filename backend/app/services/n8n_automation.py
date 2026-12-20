@@ -181,6 +181,10 @@ def trigger_n8n_published_webhook(listing_type: str, item_id: str) -> bool:
         with httpx.Client(timeout=settings.n8n_webhook_timeout_seconds) as client:
             resp = client.post(webhook_url, json=payload, headers=headers)
         if resp.status_code >= 300:
+            print(
+                f"[n8n-publish] FAILED ({resp.status_code}) for {payload['type']} {item_id}: {resp.text[:300]}",
+                flush=True,
+            )
             logger.warning(
                 "n8n webhook returned %s for item %s: %s",
                 resp.status_code,
@@ -188,6 +192,10 @@ def trigger_n8n_published_webhook(listing_type: str, item_id: str) -> bool:
                 resp.text[:300],
             )
             return False
+        print(
+            f"[n8n-publish] OK ({resp.status_code}) for {payload['type']} {item_id}",
+            flush=True,
+        )
         logger.info(
             "n8n webhook triggered (%s) for %s item %s",
             resp.status_code,
@@ -196,6 +204,7 @@ def trigger_n8n_published_webhook(listing_type: str, item_id: str) -> bool:
         )
         return True
     except Exception as exc:
+        print(f"[n8n-publish] ERROR for {item_id}: {exc}", flush=True)
         logger.warning("n8n webhook request failed for item %s: %s", item_id, exc)
         return False
 
@@ -216,6 +225,10 @@ def trigger_n8n_pledge_webhook(payload: dict) -> bool:
         with httpx.Client(timeout=settings.n8n_webhook_timeout_seconds) as client:
             resp = client.post(webhook_url, json=payload, headers=headers)
         if resp.status_code >= 300:
+            print(
+                f"[n8n-pledge] FAILED ({resp.status_code}) for pledge {pledge_id}: {resp.text[:300]}",
+                flush=True,
+            )
             logger.warning(
                 "n8n pledge webhook returned %s for pledge %s: %s",
                 resp.status_code,
@@ -223,6 +236,10 @@ def trigger_n8n_pledge_webhook(payload: dict) -> bool:
                 resp.text[:300],
             )
             return False
+        print(
+            f"[n8n-pledge] OK ({resp.status_code}) for pledge {pledge_id} -> {payload.get('business_whatsapp')}",
+            flush=True,
+        )
         logger.info(
             "n8n pledge webhook triggered (%s) for pledge %s",
             resp.status_code,
@@ -230,5 +247,6 @@ def trigger_n8n_pledge_webhook(payload: dict) -> bool:
         )
         return True
     except Exception as exc:
+        print(f"[n8n-pledge] ERROR for pledge {pledge_id}: {exc}", flush=True)
         logger.warning("n8n pledge webhook request failed for pledge %s: %s", pledge_id, exc)
         return False
